@@ -264,3 +264,88 @@ def test_user_targets_are_typed_and_carry_no_secret(tmp_path):
         f"fs_read:{tmp_path}",
     }
     assert not any(KEY in t or HEADER_VALUE in t for t in targets)
+
+
+# -- the library folder of each server and the Send switch --------------------------------------------------------------
+
+
+def test_send_direct_and_the_library_folders_are_read_from_the_base():
+    base = parse_base(base_raw(send_direct=True, library_folders={"srv-a": 7, "srv-b": 12}))
+
+    assert base.send_direct is True
+    assert base.library_folders == {"srv-a": 7, "srv-b": 12}
+    assert base.problems == ()
+
+
+def test_by_default_send_opens_the_window_and_no_folder_is_chosen():
+    base = parse_base(base_raw())
+
+    assert base.send_direct is False
+    assert base.library_folders == {}
+
+
+@pytest.mark.parametrize(
+    "raw, code",
+    [
+        ({"send_direct": "yes"}, "send_direct:send_direct_shape"),
+        ({"library_folders": ["srv-a", 7]}, "library_folders:library_folders_shape"),
+        ({"library_folders": {"srv-a": "7"}}, "library_folders:library_folders_shape"),
+        ({"library_folders": {"srv-a": True}}, "library_folders:library_folders_shape"),
+    ],
+)
+def test_a_broken_folder_setting_is_dropped_and_named(raw, code):
+    base = parse_base(base_raw(**raw))
+
+    assert code in base.problems
+    assert base.send_direct is False and base.library_folders == {}
+
+
+def test_an_edit_sets_the_folder_of_one_server_and_keeps_the_others():
+    stored = base_raw(library_folders={"srv-a": 7})
+
+    new = apply_edit(stored, {"library_folder": {"server_id": "srv-b", "folder_id": 12}})
+    again = apply_edit(new, {"library_folder": {"server_id": "srv-a", "folder_id": 9}})
+
+    assert new["library_folders"] == {"srv-a": 7, "srv-b": 12}
+    assert again["library_folders"] == {"srv-a": 9, "srv-b": 12}
+    assert again["api_key"] == KEY
+
+
+def test_an_edit_with_no_folder_puts_that_server_back_to_the_root():
+    new = apply_edit(
+        base_raw(library_folders={"srv-a": 7, "srv-b": 12}),
+        {"library_folder": {"server_id": "srv-a", "folder_id": None}},
+    )
+
+    assert new["library_folders"] == {"srv-b": 12}
+
+
+def test_an_edit_switches_send_direct():
+    assert apply_edit(base_raw(), {"send_direct": True})["send_direct"] is True
+    assert apply_edit(base_raw(send_direct=True), {"send_direct": False})["send_direct"] is False
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        {"send_direct": "on"},
+        {"library_folder": {"server_id": "", "folder_id": 3}},
+        {"library_folder": {"server_id": "srv-a", "folder_id": "3"}},
+        {"library_folder": {"server_id": "srv-a", "folder_id": True}},
+        {"library_folder": {"server_id": "srv-a", "folder_id": 0}},
+        {"library_folder": "srv-a"},
+        {"library_folders": {"srv-a": 3}},
+    ],
+)
+def test_a_bad_folder_edit_is_refused(edit):
+    with pytest.raises(ConfigError):
+        apply_edit(base_raw(), edit)
+
+
+def test_the_masked_view_carries_the_switch_and_the_folders():
+    base = parse_base(base_raw(send_direct=True, library_folders={"srv-a": 7}))
+
+    view = masked_view(base, effective(base, None))
+
+    assert view["send_direct"] is True
+    assert view["library_folders"] == {"srv-a": 7}

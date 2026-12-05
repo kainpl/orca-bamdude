@@ -28,3 +28,31 @@ def test_status_is_asked_for_at_most_a_hundred_printers(serve):
 
     assert answer == {7: {"state": "IDLE"}}
     assert server.seen[0]["path"].count("ids=") == 100
+
+
+def test_the_folders_are_asked_for_and_returned_as_listed(serve):
+    rows = [{"id": 3, "parent_id": None, "name": "Clients", "path": "Clients"}]
+    server, transport = serve(lambda m, p: json_answer(200, {"folders": rows}))
+
+    assert ConnectorClient(transport).folders() == rows
+    assert server.seen[0]["method"] == "GET"
+    assert server.seen[0]["path"] == "/base/api/v1/connector/folders"
+
+
+def test_an_answer_without_a_folder_list_is_no_folders(serve):
+    _server, transport = serve(lambda m, p: json_answer(200, {"folders": "nope"}))
+
+    assert ConnectorClient(transport).folders() == []
+
+
+def test_an_upload_names_its_folder_only_when_there_is_one(serve, tmp_path):
+    server, transport = serve(lambda m, p: json_answer(200, {"id": 1}))
+    path = tmp_path / "plate.gcode.3mf"
+    path.write_bytes(b"PK")
+    client = ConnectorClient(transport)
+
+    client.upload(str(path), "plate.gcode.3mf", 2, folder_id=12)
+    client.upload(str(path), "plate.gcode.3mf", 2)
+
+    assert server.seen[0]["path"] == "/base/api/v1/connector/files?filename=plate.gcode.3mf&folder_id=12"
+    assert server.seen[1]["path"] == "/base/api/v1/connector/files?filename=plate.gcode.3mf"

@@ -28,7 +28,9 @@ from .config import (
     validate_extra_headers,
 )
 
-BASE_FIELDS = ("server_url", "api_key", "ca_pem", "headers", "export_dir")
+BASE_FIELDS = ("server_url", "api_key", "ca_pem", "headers", "export_dir", "send_direct", "library_folders")
+# What the tab may edit: ``library_folder`` sets the folder of one server, never the whole map.
+EDIT_FIELDS = ("server_url", "api_key", "ca_pem", "headers", "export_dir", "send_direct", "library_folder")
 OVERRIDE_FIELDS = ("server_url", "ca_pem")
 _EDIT_ACTIONS = ("keep", "replace", "clear")
 
@@ -42,6 +44,10 @@ class Settings:
     ca_pem: str | None = field(default=None, repr=False)
     headers: tuple[tuple[str, str], ...] = field(default=(), repr=False)
     export_dir: str | None = None
+    send_direct: bool = False  # Orca's Send puts the file in the library without the plugin's window
+    # The library folder a file goes into, per BamDude server (its connector_server_id): a preset may point at
+    # another server, whose folder numbers are its own. A server not named here: the library's root.
+    library_folders: dict = field(default_factory=dict)
     problems: tuple[str, ...] = ()
 
 
@@ -68,6 +74,24 @@ def _validate_export_dir(raw) -> str | None:
     return os.path.normpath(text)
 
 
+def _folder_number(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
+def _send_direct(raw) -> bool:
+    if not isinstance(raw, bool):
+        raise ConfigError("send_direct_shape")
+    return raw
+
+
+def _library_folders(raw) -> dict:
+    if not isinstance(raw, dict) or not all(
+        isinstance(server, str) and server and _folder_number(folder) for server, folder in raw.items()
+    ):
+        raise ConfigError("library_folders_shape")
+    return dict(raw)
+
+
 def _headers_from(raw) -> tuple[tuple[str, str], ...]:
     if not isinstance(raw, list) or not all(isinstance(p, (list, tuple)) and len(p) == 2 for p in raw):
         raise ConfigError("header_shape")
@@ -80,6 +104,8 @@ _PARSERS = {
     "ca_pem": validate_ca_pem,
     "headers": lambda raw: _headers_from(raw) if raw else (),
     "export_dir": _validate_export_dir,
+    "send_direct": _send_direct,
+    "library_folders": _library_folders,
 }
 
 
@@ -166,6 +192,8 @@ def masked_view(base: Settings, current: Effective) -> dict:
         "ca_pem": current.ca_pem if under_override else base.ca_pem,
         "headers": [{"name": name, "value_set": bool(value)} for name, value in base.headers],
         "export_dir": base.export_dir,
+        "send_direct": base.send_direct,
+        "library_folders": dict(base.library_folders),
         "source": current.source,
         "preset_name": current.preset_name,
         "read_only": list(OVERRIDE_FIELDS) if under_override else [],
@@ -182,7 +210,7 @@ def apply_edit(stored: dict, edit: dict) -> dict:
     ``{"name", "action"?: "keep", "value"?}`` -- ``keep`` reuses the stored value of that name, a header not listed is
     dropped. Other fields are plain values. A field not named is kept as stored.
     """
-    if not isinstance(edit, dict) or any(name not in BASE_FIELDS for name in edit):
+    if not isinstance(edit, dict) or any(name not in EDIT_FIELDS for name in edit):
         raise ConfigError("edit_field")
     result = {name: stored[name] for name in BASE_FIELDS if isinstance(stored, dict) and name in stored}
     for name, value in edit.items():
@@ -195,9 +223,34 @@ def apply_edit(stored: dict, edit: dict) -> dict:
             result["server_url"] = canonical_base_url(text) if text else ""
         elif name == "ca_pem":
             result["ca_pem"] = validate_ca_pem(value) or ""
+        elif name == "send_direct":
+            if not isinstance(value, bool):
+                raise ConfigError("edit_send_direct")
+            result["send_direct"] = value
+        elif name == "library_folder":
+            result["library_folders"] = _edit_folder(stored, value)
         else:
             result["export_dir"] = _validate_export_dir(value) or ""
     return result
+
+
+def _edit_folder(stored, value) -> dict:
+    """The folder map with one server's folder set (``folder_id`` None: back to the root)."""
+    server = value.get("server_id") if isinstance(value, dict) else None
+    folder = value.get("folder_id") if isinstance(value, dict) else None
+    if not isinstance(server, str) or not server or not (folder is None or _folder_number(folder)):
+        raise ConfigError("edit_library_folder")
+    known = stored.get("library_folders") if isinstance(stored, dict) else None
+    folders = (
+        {s: f for s, f in known.items() if isinstance(s, str) and s and _folder_number(f)}
+        if isinstance(known, dict)
+        else {}
+    )
+    if folder is None:
+        folders.pop(server, None)
+    else:
+        folders[server] = folder
+    return folders
 
 
 def _edit_key(result: dict, value) -> None:

@@ -111,16 +111,26 @@ class ConnectorClient:
         finally:
             stream.close()
 
-    def upload(self, file_path: str, filename: str, size: int, *, progress=None, cancelled=None) -> dict:
+    def upload(
+        self, file_path: str, filename: str, size: int, *, folder_id=None, progress=None, cancelled=None
+    ) -> dict:
+        """The raw upload; ``folder_id`` names the library folder (only to a server with ``library_folders``)."""
+        query = {"filename": filename} if folder_id is None else {"filename": filename, "folder_id": folder_id}
         _status, body = self.transport.upload_file(
             "/api/v1/connector/files",
             file_path,
             size,
-            query={"filename": filename},
+            query=query,
             progress=progress,
             cancelled=cancelled,
         )
         return body
+
+    def folders(self) -> list[dict]:
+        """The library folders an upload of this key may go into, each with its path, sorted by it."""
+        _status, body = self.transport.request_json("GET", "/api/v1/connector/folders")
+        rows = body.get("folders") if isinstance(body, dict) else None
+        return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
 
     def submit(self, body: dict) -> tuple[int, dict]:
         return self.transport.request_json("POST", "/api/v1/connector/submissions", body=body)
