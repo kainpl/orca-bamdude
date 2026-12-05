@@ -62,8 +62,8 @@ def posts(host, kind):
 def test_ready_tells_the_page_its_state_and_the_lease_without_a_secret(host, farm):
     connected(host)
     host.page_message({"op": "ready"})
-    assert wait_for(lambda: posts(host, "state") and posts(host, "lease"))
-    assert posts(host, "lease")[-1]["on"] is False
+    assert wait_for(lambda: posts(host, "state") and posts(host, "live"))
+    assert posts(host, "live")[-1]["on"] is False
     assert KEY not in json.dumps(host.page_posts)
 
 
@@ -74,14 +74,28 @@ def test_live_monitoring_reads_the_fleet_until_it_is_switched_off(host, farm):
     names = {row["name"] for row in posts(host, "fleet")[-1]["rows"]}
     assert "X1C left" in names
     host.page_message({"op": "live", "on": False})
-    assert posts(host, "lease")[-1]["on"] is False
+    assert posts(host, "live")[-1]["on"] is False
 
 
-def test_an_action_while_live_monitoring_is_off_does_not_switch_it_on(host, farm):
-    connected(host)
-    host.page_message({"op": "activity"})
-    host.page_message({"op": "pulse"})
-    assert all(p["on"] is False for p in posts(host, "lease"))
+def test_live_monitoring_switched_on_is_on_again_at_the_next_start(tmp_path):
+    farm = TabFarm()
+    try:
+        host = Host(tmp_path / "data-live")
+        host.install()
+        host.write_base(AGENT, {"server_url": farm.server.url + "/base", "api_key": KEY})
+        connected(host)
+        host.page_message({"op": "live", "on": True})
+        host.close()
+        again = Host(tmp_path / "data-live")  # the same OrcaSlicer data folder, started again
+        again.install()
+        assert again.load()
+        again.page_message({"op": "ready"})
+        assert wait_for(lambda: posts(again, "live"))
+        assert posts(again, "live")[-1]["on"] is True
+        assert wait_for(lambda: posts(again, "fleet"))  # the farm is read with nothing pressed
+        again.close()
+    finally:
+        farm.server.close()
 
 
 def test_refresh_reads_the_fleet_once(host, farm):

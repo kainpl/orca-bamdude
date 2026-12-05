@@ -194,7 +194,7 @@ class Fleet:
         # Called (outside every lock, on the poll thread) the first time this load reads a namespace's list: the
         # Runtime reconciles that namespace's journal from there (spec r2 §7).
         self.on_namespace: Callable | None = None
-        # The tab's view (§8.2): ``tab_demand()`` -- the live-monitoring lease -- is asked every loop step;
+        # The tab's view (§8.2): ``tab_demand()`` -- live monitoring, unless minimised -- is asked every loop step;
         # ``on_view(view)`` receives every printer's rows, outside every lock. ``refresh_view`` reads once.
         self.tab_demand: Callable[[], bool] | None = None
         self.on_view: Callable | None = None
@@ -567,7 +567,7 @@ class Fleet:
     # -- the tab's view of every printer (§8.2) ----------------------------------------------------------------------
 
     def refresh_view(self) -> None:
-        """The tab's "Refresh": the list and every printer's status read once, without the lease."""
+        """The tab's "Refresh": the list and every printer's status read once, without live monitoring."""
         with self._lock:
             self._view_once, self._list_once = True, True
         self._update_wants()

@@ -19,7 +19,7 @@ from .journal import Journal
 from .poller import TRACKED_SECONDS
 from .settings import Effective, Settings, effective, masked_view, origin, parse_base, slot_targets
 from .submit import UploadGate
-from .tab import Lease
+from .tab import LiveMonitoring
 from .tracking import Tracker
 
 NOTIFY_CAPACITY = 32
@@ -286,8 +286,8 @@ class Runtime:
         )
         self.fleet = Fleet(self.callbacks, self.context, self.say, relay=self.relay)
         self.fleet.on_namespace = self._reconcile_namespace
-        self.lease = Lease()  # "Live monitoring" (§8.2): off at every load
-        self.fleet.tab_demand = self.lease.wanted
+        self.live = LiveMonitoring(lambda: self.storage)  # "Live monitoring" (§8.2): kept across starts
+        self.fleet.tab_demand = self.live.wanted
         # Following what was sent (§9.2-§9.4): the poll scheduler's 'tracked' channel, wanted while anything is
         # followed; the tracker classifies its own errors, so the channel never halts on one operation's.
         self.tracker = Tracker(

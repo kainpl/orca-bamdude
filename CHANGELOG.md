@@ -14,6 +14,9 @@
   each delete, unless the plugin has Full access in its plugin settings; a No stops the rest.
 - The export folder's files are listed right after OrcaSlicer starts. Until the farm had been read once --
   a printer chosen, live monitoring or Refresh -- the first **List the files** came back empty.
+- **Live monitoring stays on.** It reads the farm until you switch it off, and is on again when OrcaSlicer starts;
+  it no longer switches itself off ten minutes after your last action in the tab. While OrcaSlicer is minimised it
+  reads nothing, as before.
 - **Send without the window.** A switch on the tab makes OrcaSlicer's Send and Send all put the file in the
   library folder at once, without the plugin's window. Print still opens the window, to choose the queue.
 - **The API key is a field you can see.** The tab hid the key behind a list whose first choice was "Keep the saved

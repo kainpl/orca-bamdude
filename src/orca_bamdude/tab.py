@@ -1,9 +1,8 @@
 """The tab's own logic (spec r2 §8), outside OrcaSlicer's API.
 
-- :class:`Lease` -- "Live monitoring" (§8.2, RF-12): off at every load; switching it on opens ten minutes on the
-  plugin's monotonic clock that each of the person's actions renews; the page's pulses and the poll's answers renew
-  nothing; an action while it is off does not switch it on; a minimised window pauses the tab's demand without
-  extending the lease; when it runs out it switches itself off and says so once.
+- :class:`LiveMonitoring` -- "Live monitoring" (§8.2): on until the person switches it off, and kept across starts
+  in the plugin's own storage (owner 2026-12-05, replacing RF-12's ten-minute lease, which switched itself off and
+  never outlived a restart); a minimised window pauses the tab's demand.
 - :func:`check_connection` -- the stepwise check (§8.1): permission, reach, protocol, key, printers, features, each
   refusal with its own answer, nothing uploaded or queued.
 - :func:`fleet_rows` / :func:`history_rows` -- what the page is told, field by field: never a key, a hash, a body
@@ -12,8 +11,9 @@
 
 from __future__ import annotations
 
+import json
+import os
 import threading
-import time
 from collections.abc import Callable
 
 from . import recovery
@@ -21,58 +21,70 @@ from .api import ConnectorClient, IncompatibleServer
 from .journal import Journal, foreign_records
 from .transport import HttpError, Transport, TransportError
 
-LEASE_SECONDS = 600.0
+LIVE_FILE = "live_monitoring.json"  # in the plugin's storage, inside OrcaSlicer's own data folder
 FEATURES = ("monitor", "library_upload", "submissions", "camera_stream")
 
 
-class Lease:
-    def __init__(self, clock: Callable[[], float] = time.monotonic):
-        self._clock = clock
+class LiveMonitoring:
+    def __init__(self, storage: Callable[[], str | None]):
+        self._storage = storage  # known only once on_load has handed the storage over
         self._lock = threading.RLock()  # the page's UI thread and the fleet's loop both ask
-        self.on = False
-        self._deadline = 0.0
+        self._on = False
         self._hidden = False
-        self._expired = False
+        self._read = False
 
-    def switch(self, on: bool) -> None:
-        with self._lock:
-            self.on = bool(on)
-            self._expired = False
-            if self.on:
-                self._deadline = self._clock() + LEASE_SECONDS
+    def _path(self) -> str | None:
+        folder = self._storage()
+        return os.path.join(folder, LIVE_FILE) if folder else None
 
-    def activity(self) -> None:
-        """A click or a key on the page: renews a lease that is on, and nothing else."""
-        with self._lock:
-            if self._check():
-                self._deadline = self._clock() + LEASE_SECONDS
+    def _load(self) -> None:
+        """Under the lock: the saved switch, read once the storage is known; anything unreadable is off."""
+        if self._read:
+            return
+        path = self._path()
+        if path is None:
+            return
+        self._read = True
+        try:
+            with open(path, encoding="utf-8") as handle:
+                saved = json.load(handle)
+        except (OSError, ValueError):
+            return
+        self._on = isinstance(saved, dict) and saved.get("on") is True
 
-    def pulse(self) -> None:
-        """The page's heartbeat: it renews nothing (§8.2 ⟨R23⟩)."""
+    @property
+    def on(self) -> bool:
         with self._lock:
-            self._check()
+            self._load()
+            return self._on
+
+    def switch(self, on: bool) -> bool:
+        """The person's switch, kept for the next start. ``False`` when it could not be saved: it still holds now."""
+        with self._lock:
+            self._load()
+            self._on = bool(on)
+            path = self._path()
+            if path is None:
+                self._read = True  # nothing older to read over what the person just chose
+                return False
+            temp = path + ".tmp"
+            try:
+                with open(temp, "w", encoding="utf-8") as handle:
+                    json.dump({"on": self._on}, handle)
+                os.replace(temp, path)
+            except OSError:
+                return False
+            return True
 
     def visibility(self, *, hidden: bool) -> None:
         with self._lock:
             self._hidden = bool(hidden)
-            self._check()
-
-    def _check(self) -> bool:
-        if self.on and self._clock() >= self._deadline:
-            self.on, self._expired = False, True
-        return self.on
 
     def wanted(self) -> bool:
         """Whether the tab's demand for the fleet is on now."""
         with self._lock:
-            return self._check() and not self._hidden
-
-    def expired(self) -> bool:
-        """True once, after the lease ran out by itself: the page says why the switch went off."""
-        with self._lock:
-            self._check()
-            expired, self._expired = self._expired, False
-            return expired
+            self._load()
+            return self._on and not self._hidden
 
 
 def _step(name: str, ok: bool, code: str | None = None, **extra) -> dict:

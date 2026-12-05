@@ -611,26 +611,15 @@ class BamDudePage(orca.pages.PagesPluginCapabilityBase):
     def _ready(self, data):
         _ui_entry()
         self._post("state", **RUNTIME.view())
-        self._lease()
-
-    def _lease(self, data=None):
-        expired = RUNTIME.lease.expired()
-        self._post("lease", on=RUNTIME.lease.on, expired=expired)
+        self._post("live", on=RUNTIME.live.on)
 
     def _live(self, data):
-        RUNTIME.lease.switch(bool(data.get("on")))
-        self._lease()
-
-    def _activity(self, data):
-        RUNTIME.lease.activity()
-        self._lease()
-
-    def _pulse(self, data):
-        RUNTIME.lease.pulse()
-        self._lease()
+        """The person's switch: kept for the next start (a write of a few bytes into the plugin's own storage)."""
+        RUNTIME.live.switch(bool(data.get("on")))
+        self._post("live", on=RUNTIME.live.on)
 
     def _visibility(self, data):
-        RUNTIME.lease.visibility(hidden=bool(data.get("hidden")))
+        RUNTIME.live.visibility(hidden=bool(data.get("hidden")))
 
     def _refresh(self, data):
         _ui_entry()
@@ -843,8 +832,6 @@ class BamDudePage(orca.pages.PagesPluginCapabilityBase):
         "ask_again": lambda self, _data: self._ask_again(saved=False),
         "save_settings": lambda self, data: self._save_settings(data.get("edit")),
         "live": _live,
-        "activity": _activity,
-        "pulse": _pulse,
         "visibility": _visibility,
         "refresh": _refresh,
         "test": _test,

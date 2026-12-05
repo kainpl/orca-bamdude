@@ -3,9 +3,8 @@
 The sentences come in the page as one JSON object in OrcaSlicer's language (``say``), escaped so no text can close the
 script. The page talks to the plugin only through ``window.orca.postMessage`` / ``window.orca.onMessage``
 (rc ``PLUGIN_PAGE_BRIDGE_JS``); it renders what the plugin posts with ``textContent`` and DOM nodes, never
-``innerHTML`` -- a printer's name, a file name or a server's sentence never becomes markup. It sends a pulse every
-15 s (which renews nothing), the person's clicks and keys at most every 5 s (which renew the live-monitoring lease),
-and the window's visibility.
+``innerHTML`` -- a printer's name, a file name or a server's sentence never becomes markup. It sends the window's
+visibility, which pauses live monitoring while OrcaSlicer is minimised.
 """
 
 from __future__ import annotations
@@ -91,7 +90,6 @@ KEYS = (
     "tab.printers_seen",
     "tab.fleet",
     "tab.live",
-    "tab.live_expired",
     "tab.refresh",
     "tab.read_at",
     "tab.read_old",
@@ -196,7 +194,6 @@ details{margin:10px 0 6px} summary{cursor:pointer;color:var(--muted)} p.hint{mar
 <section><h2 id="h-check"></h2><button id="check"></button><ul id="steps"></ul></section>
 <section><h2 id="h-fleet"></h2>
 <div class="row"><label class="row"><input id="live" type="checkbox"> <span id="l-live"></span></label><button id="refresh"></button><span id="read-at" class="muted"></span></div>
-<p id="live-expired" class="warn" hidden></p>
 <table><thead><tr id="fleet-head"></tr></thead><tbody id="fleet"></tbody></table><img id="shot" class="shot" hidden alt="">
 </section>
 <section><h2 id="h-exports"></h2><div class="row"><button id="list-files"></button><button id="clear-files" hidden></button>
@@ -449,7 +446,7 @@ function showHistory(rows, writable, paused, connected) {
 function receive(m) {
   if (!m || typeof m !== "object") { return; }
   if (m.kind === "state") { showState(m); }
-  else if (m.kind === "lease") { el("live").checked = !!m.on; el("live-expired").hidden = !m.expired; text("live-expired", t("tab.live_expired")); }
+  else if (m.kind === "live") { el("live").checked = !!m.on; }
   else if (m.kind === "fleet") {
     showFleet(m);
     // A list asked for before the connection came: asked again now that there is one.
@@ -488,11 +485,7 @@ el("target").onchange = function () { el("aq-model").hidden = el("target").value
 el("reload-history").onclick = function () { send({op: "history"}); };
 el("open-bamdude").onclick = function () { send({op: "open_bamdude"}); };
 el("ask-again").onclick = function () { send({op: "ask_again"}); };
-var lastActivity = 0;
-function activity() { var now = Date.now(); if (now - lastActivity > 5000) { lastActivity = now; send({op: "activity"}); } }
-document.addEventListener("click", activity, true); document.addEventListener("keydown", activity, true);
 document.addEventListener("visibilitychange", function () { send({op: "visibility", hidden: document.hidden}); });
-setInterval(function () { send({op: "pulse"}); }, 15000);
 setInterval(function () { if (lastView && stale(lastView)) { showFleet(lastView); } }, 5000);
 if (window.orca && window.orca.onMessage) { window.orca.onMessage(receive); }
 send({op: "ready"}); send({op: "history"});

@@ -128,8 +128,8 @@ original.
 - **The export folder** (optional): the tab lists the sliced 3MF files in it, sends one to a printer or the
   AutoQueue, and deletes one or all of them. OrcaSlicer asks before each delete, unless the plugin has Full
   access in its plugin settings.
-- **Live monitoring** in the tab reads the whole farm only while it is on. It starts off and switches itself off ten
-  minutes after your last action in the tab; each action starts the ten minutes again. "Refresh" reads once.
+- **Live monitoring** in the tab reads the whole farm while it is on, and stays on until you switch it off, after a
+  restart of OrcaSlicer too. While OrcaSlicer is minimised it reads nothing. "Refresh" reads once.
 - **Notifications** appear on OrcaSlicer's Prepare and Preview tabs; the BamDude tab's history shows each send's last
   step.
 

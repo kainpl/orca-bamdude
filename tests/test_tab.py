@@ -1,4 +1,4 @@
-"""The tab's own logic (spec r2 §8): the live-monitoring lease, the stepwise connection check, and what the page is
+"""The tab's own logic (spec r2 §8): live monitoring, the stepwise connection check, and what the page is
 told about the fleet and the history -- never a secret."""
 
 import pytest
@@ -6,66 +6,53 @@ from fakes import Server, json_answer
 
 from orca_bamdude.config import Connection
 from orca_bamdude.journal import Journal
-from orca_bamdude.tab import LEASE_SECONDS, Lease, check_connection, fleet_rows, history_rows
+from orca_bamdude.tab import LIVE_FILE, LiveMonitoring, check_connection, fleet_rows, history_rows
 
-# -- the live-monitoring lease (§8.2, RF-12) ----------------------------------------------------------------------------
-
-
-class Clock:
-    def __init__(self):
-        self.now = 1000.0
-
-    def __call__(self):
-        return self.now
+# -- live monitoring (§8.2; owner 2026-12-05: on until switched off, kept across starts) -----------------------------
 
 
-def test_the_lease_starts_off_and_an_action_while_off_does_not_switch_it_on():
-    clock = Clock()
-    lease = Lease(clock)
-    assert lease.wanted() is False
-    lease.activity()
-    assert lease.wanted() is False and lease.on is False
+def test_live_monitoring_starts_off_with_nothing_saved(tmp_path):
+    live = LiveMonitoring(lambda: str(tmp_path))
+    assert live.on is False and live.wanted() is False
 
 
-def test_switching_on_opens_ten_minutes_that_each_action_renews():
-    clock = Clock()
-    lease = Lease(clock)
-    lease.switch(True)
-    clock.now += LEASE_SECONDS - 1
-    lease.activity()
-    clock.now += LEASE_SECONDS - 1
-    assert lease.wanted() is True
-    clock.now += 2
-    assert lease.wanted() is False and lease.expired() is True and lease.on is False
+def test_switched_on_it_stays_on_and_the_next_start_finds_it_on(tmp_path):
+    live = LiveMonitoring(lambda: str(tmp_path))
+    live.switch(True)
+    assert live.wanted() is True
+    assert LiveMonitoring(lambda: str(tmp_path)).wanted() is True  # the next OrcaSlicer start
+    live.switch(False)
+    assert LiveMonitoring(lambda: str(tmp_path)).on is False
 
 
-def test_a_pulse_does_not_renew_the_lease():
-    clock = Clock()
-    lease = Lease(clock)
-    lease.switch(True)
-    clock.now += LEASE_SECONDS - 1
-    lease.pulse()
-    clock.now += 2
-    assert lease.wanted() is False
+def test_a_hidden_window_pauses_the_demand_and_keeps_the_switch(tmp_path):
+    live = LiveMonitoring(lambda: str(tmp_path))
+    live.switch(True)
+    live.visibility(hidden=True)
+    assert live.wanted() is False and live.on is True
+    live.visibility(hidden=False)
+    assert live.wanted() is True
 
 
-def test_a_hidden_window_pauses_the_demand_without_extending_the_lease():
-    clock = Clock()
-    lease = Lease(clock)
-    lease.switch(True)
-    lease.visibility(hidden=True)
-    assert lease.wanted() is False and lease.on is True
-    clock.now += LEASE_SECONDS + 1
-    lease.visibility(hidden=False)
-    assert lease.wanted() is False and lease.on is False
+def test_the_saved_switch_is_read_once_the_storage_is_known(tmp_path):
+    LiveMonitoring(lambda: str(tmp_path)).switch(True)
+    folder = {"path": None}
+    live = LiveMonitoring(lambda: folder["path"])
+    assert live.on is False  # on_load has not handed the storage over yet
+    folder["path"] = str(tmp_path)
+    assert live.on is True
 
 
-def test_the_expiry_is_told_once():
-    clock = Clock()
-    lease = Lease(clock)
-    lease.switch(True)
-    clock.now += LEASE_SECONDS + 1
-    assert lease.expired() is True and lease.expired() is False
+@pytest.mark.parametrize("content", [b"", b"not json", b"[1]", b'{"on": "yes"}'])
+def test_an_unreadable_saved_switch_is_off(tmp_path, content):
+    (tmp_path / LIVE_FILE).write_bytes(content)
+    assert LiveMonitoring(lambda: str(tmp_path)).on is False
+
+
+def test_a_switch_that_cannot_be_saved_still_holds_for_this_start(tmp_path):
+    live = LiveMonitoring(lambda: str(tmp_path / "missing" / "folder"))
+    assert live.switch(True) is False
+    assert live.wanted() is True
 
 
 # -- the stepwise connection check (§8.1) --------------------------------------------------------------------------
