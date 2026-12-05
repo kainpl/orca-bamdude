@@ -77,10 +77,13 @@ API. User docs are `README.md` (en) and `README.uk.md` (uk); keep both in step w
   `model_code` is announced or found.
 - `dialect.py` — BamDude facts as the SSDP announcement, the `get_version` reply (`ota` only with a real firmware)
   and `push_status`, every key typed as the rc parser reads it; what is unknown is not sent, a printer BamDude cannot
-  reach pushes only the keys true of the plugin, a second nozzle gets no nozzle temperature, no report carries a
-  `job_id`. AMS per rc `DevFilaSystemParser`: type and extruder in `info`, AMS HT's own presence bits, a slot present
-  by the firmware's bit (`exists`) and never by its filament profile; on two nozzles nothing goes on a side BamDude did
-  not name (an unbound AMS and the external spools are left out).
+  reach pushes only the keys true of the plugin, a second nozzle gets no single-extruder nozzle field, no report
+  carries a `job_id`. AMS per rc `DevFilaSystemParser`: type and extruder in `info`, AMS HT's own presence bits, a
+  slot present by the firmware's bit (`exists`) and never by its filament profile. Two extruders get rc
+  `parse_new_info`'s object -- `device.extruder` (both, every key `ParseV2_0` reads unchecked), `device.nozzle` (the
+  extruders' own hotends, never a rack slot), `vir_slot` and empty `cfg`/`fun`/`aux`/`stat` -- whole or not at all:
+  only with the active extruder and both temperatures; without it nothing goes on a side BamDude did not name.
+  `external_holders` is what Orca was shown of the external spools; `submit.pinned_mapping` confirms against it.
 - `fleet.py` — one connection generation's farm: capabilities + printers read together (on discovery, and every
   minute only under the tab's demand), the connected device's status every 5 s stale or not, accepted only while the
   binding still yields its `dev_id` and the status names its identity; reports every 3 s while fresh, none while

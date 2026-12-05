@@ -10,11 +10,18 @@ Send at all, and they are true of the plugin rather than of the machine: a full 
 (``sdcard``; the plugin's card is the server) and sending to it (``support_send_to_sd``). A report never carries a
 ``job_id``: that would make Orca wait for the printer to echo an id BamDude's queue never gives it.
 
-Only the single-extruder fields are used. A printer with a second nozzle gets no nozzle temperature at all: Orca's
-single fields name its main (right) extruder while BamDude's first nozzle is the left one, and the two-extruder object
-(``device.extruder``) is read by the host key by key without checks, so a partial one would throw. For the same reason
-nothing is placed on a side BamDude did not name: on two nozzles an AMS unit is sent only with the extruder the printer
-reported for it (``info``), and the external spools not at all -- a single ``vt_tray`` is always Orca's main holder.
+A printer with two extruders (H2D, X2D, H2C) never gets the single-extruder nozzle fields: they name Orca's main
+(right) extruder, BamDude's ``nozzle`` is the left one. It gets the two-extruder object instead (rc
+``MachineObject::parse_new_info``): ``device.extruder`` with both extruders, ``device.nozzle`` with their hotends,
+the external spools in their own holders (``vir_slot``), and the four strings Orca reads the object only beside
+(``cfg``, ``fun``, ``aux``, ``stat``, sent empty so their own sections are skipped). Without it Orca counts one
+extruder, maps filament only to the main side and drops an AMS on the left one. ``ParseV2_0`` reads the object key by
+key without checks, so it is sent whole or not at all: only when BamDude knows the active extruder and both nozzles'
+temperatures. What it does not know per extruder is the printer's own "none" -- no previous or target slot (0xFFFF),
+no backup group, an idle AMS -- and a hotend is there unless the printer said it is not, Bambu Studio's default.
+Without the object nothing is placed on a side BamDude did not name: an AMS unit is sent only with the extruder the
+printer reported for it (``info``), and the external spools not at all -- a single ``vt_tray`` is Orca's main holder.
+A direct-connected rack (H3C, P3C) is one toolhead and keeps the single-extruder shape.
 
 The AMS block follows rc ``DevFilaSystemParser::ParseV1_0``. A unit's type is ``info`` bits 0-3 (AMS 1, AMS 2 Pro 3,
 AMS HT 4; with no ``info`` Orca keeps its own default, AMS or AMS Lite), its extruder bits 8-11 (0 = main). A plain
@@ -37,6 +44,9 @@ HT_FIRST, HT_UNITS = 128, 8  # AMS HT 128-135: unit bit 4 + (id - 128), slot bit
 AMS_TYPES = {"ams": 1, "n3f": 3, "n3s": 4}  # BamDude's module_type -> rc DevAms type (DevDefs.h)
 EXTRUDERS = (0, 1)  # the printer's own ids, which BamDude's ams_extruder_map keeps: 0 = right/main, 1 = left
 EMPTY_STATES = (9, 10)  # BamDude's fallback without a presence bit (frontend amsHelpers.getEmptySlotKind)
+NOZZLE_TEMPS = {0: ("nozzle_2", "nozzle_2_target"), 1: ("nozzle", "nozzle_target")}  # BamDude's keys per extruder id
+NO_SLOT = 0xFFFF  # rc DevExtder spre / snow / star: no slot ((255, 255), what BamDude reads as none)
+HOLDERS = (254, 255)  # the external spools' own ids: 255 the main (right) holder, 254 the left one (rc DevDefs.h)
 
 
 def ssdp(device: Device, binding: Binding) -> str:
@@ -181,6 +191,109 @@ def _single_nozzle(status: dict) -> dict | None:
     return nozzles[0] if nozzles and isinstance(nozzles[0], dict) else {}
 
 
+def _temp_word(current: float, target: float) -> int:
+    """rc ``DevExtder`` temperature: the current one in bits 0-15, the target in bits 16-31, whole degrees."""
+    return max(0, min(0xFFFF, round(current))) | max(0, min(0xFFFF, round(target))) << 16
+
+
+def _slot_word(slot) -> int:
+    """The slot feeding an extruder as the printer encodes it, ``ams << 8 | slot``; none is 0xFFFF."""
+    ams = _int(slot.get("ams_id")) if isinstance(slot, dict) else None
+    tray = _int(slot.get("slot_id")) if isinstance(slot, dict) else None
+    if ams is None or tray is None or not (0 <= ams <= 0xFF and 0 <= tray <= 0xFF):
+        return NO_SLOT
+    return ams << 8 | tray
+
+
+def _extruders(status: dict, temps: dict) -> dict | None:
+    """``device.extruder`` (rc ``ExtderSystemParser::ParseV2_0``), or ``None`` when a fact it needs is not known."""
+    active = _int(status.get("active_extruder"))
+    if active not in EXTRUDERS:
+        return None
+    slots = status.get("extruder_slots") if isinstance(status.get("extruder_slots"), dict) else {}
+    filament = status.get("ext_has_filament") if isinstance(status.get("ext_has_filament"), dict) else {}
+    hotend = status.get("ext_has_nozzle") if isinstance(status.get("ext_has_nozzle"), dict) else {}
+    info = []
+    for ext in EXTRUDERS:
+        current, target = (_number(temps.get(key)) for key in NOZZLE_TEMPS[ext])
+        if current is None or target is None:
+            return None
+        flags = (1 << 1 if filament.get(str(ext)) is True else 0) | (0 if hotend.get(str(ext)) is False else 1 << 3)
+        info.append(
+            {
+                "id": ext,
+                "filam_bak": [],
+                "info": flags,
+                "temp": _temp_word(current, target),
+                "spre": NO_SLOT,
+                "snow": _slot_word(slots.get(str(ext))),
+                "star": NO_SLOT,
+                "stat": 0,
+                "hnow": ext,  # its own hotend, the nozzle id Orca looks up for it
+            }
+        )
+    # bits 0-3 count, 4-7 current, 8-11 target, 12-14 switching (0 idle), 15-18 loading extruder, 19 busy loading
+    return {"state": len(EXTRUDERS) | active << 4 | active << 8 | active << 15, "info": info}
+
+
+def _diameter(value) -> float | None:
+    try:
+        number = float(value) if isinstance(value, str) else _number(value)
+    except ValueError:
+        return None
+    return number if number is not None and math.isfinite(number) and number > 0 else None
+
+
+def _hotends(rack) -> dict | None:
+    """``device.nozzle``: the extruders' own hotends (rc ``DevNozzleSystemParser::ParseV2_0``), as BamDude keeps the
+    printer's nozzle list. A rack slot (id 16 and up) belongs to the rack's own block, which is not sent."""
+    found = []
+    for entry in rack if isinstance(rack, list) else []:
+        if not isinstance(entry, dict) or _int(entry.get("id")) not in EXTRUDERS:
+            continue
+        kind, diameter = _text(entry.get("nozzle_type")), _diameter(entry.get("nozzle_diameter"))
+        if kind is not None and diameter is not None:
+            found.append({"id": entry["id"], "type": kind, "diameter": diameter})
+    return {"info": found} if found else None
+
+
+def _two_extruders(status: dict, temps: dict, holders: list) -> dict | None:
+    """The keys that tell Orca about both extruders, or ``None`` when BamDude cannot say all of it."""
+    if status.get("direct_rack") is True:
+        return None
+    extruders = _extruders(status, temps)
+    if extruders is None:
+        return None
+    device = {"extruder": extruders}
+    _put(device, "nozzle", _hotends(status.get("nozzle_rack")))
+    out: dict = {"cfg": "", "fun": "", "aux": "", "stat": "", "device": device}
+    spools = [_tray(holder) for holder in holders]
+    _put(out, "vir_slot", [spool for spool in spools if spool is not None and int(spool["id"]) in HOLDERS] or None)
+    return out
+
+
+def _sides(status: dict) -> tuple[dict, list, bool]:
+    """BamDude's temperatures, external holders and whether the printer has two nozzles (two external holders are
+    two extruders' feeds)."""
+    temps = status.get("temperatures") if isinstance(status.get("temperatures"), dict) else {}
+    holders = status.get("vt_tray") if isinstance(status.get("vt_tray"), list) else []
+    return temps, holders, _single_nozzle(status) is None or len(holders) > 1
+
+
+def external_holders(status) -> dict[int, dict]:
+    """The external holders Orca was shown, by the id its dialog names a spool with (rc ``_parse_tray_info``: the
+    holder's own id, slot 0), each with BamDude's holder entry. One nozzle: the one ``vt_tray``, always Orca's main
+    holder 255; two extruders described whole: each in its own holder; otherwise none."""
+    if not isinstance(status, dict):
+        return {}
+    temps, holders, two = _sides(status)
+    if not two:
+        return {255: holders[0]} if holders and _tray(holders[0]) is not None else {}
+    if _two_extruders(status, temps, holders) is None:
+        return {}
+    return {holder["id"]: holder for holder in holders if _tray(holder) is not None and holder["id"] in HOLDERS}
+
+
 def push_status(status, *, seq: int) -> str:
     """One full report of a printer as BamDude's status describes it."""
     p: dict = {"command": "push_status", "msg": 0, "sequence_id": str(seq), "sdcard": True, "support_send_to_sd": True}
@@ -201,7 +314,7 @@ def push_status(status, *, seq: int) -> str:
     _put(p, "layer_num", layer if layer is not None and layer >= 0 else None)
     _put(p, "total_layer_num", layers if layers is not None and layers >= 0 else None)
 
-    temps = status.get("temperatures") if isinstance(status.get("temperatures"), dict) else {}
+    temps, holders, two_nozzles = _sides(status)
     _put(p, "bed_temper", _number(temps.get("bed")))
     _put(p, "bed_target_temper", _number(temps.get("bed_target")))
     _put(p, "chamber_temper", _number(temps.get("chamber")))
@@ -213,13 +326,13 @@ def push_status(status, *, seq: int) -> str:
         _put(p, "nozzle_diameter", _text(nozzle.get("nozzle_diameter")))
         _put(p, "nozzle_type", _text(nozzle.get("nozzle_type")))
 
-    holders = status.get("vt_tray") if isinstance(status.get("vt_tray"), list) else []
-    two_nozzles = nozzle is None or len(holders) > 1  # two external holders are two extruders' feeds
     _put(p, "ams", _ams(status.get("ams"), status.get("tray_now"), status.get("ams_extruder_map"), two_nozzles))
-    if not two_nozzles and holders:
+    if two_nozzles:
+        p.update(_two_extruders(status, temps, holders) or {})
+    elif holders:
         external = _tray(holders[0])
         _put(p, "vt_tray", external if external is not None and "tray_type" in external else None)
     return json.dumps({"print": p})
 
 
-__all__ = ["KNOWN_STATES", "push_status", "ssdp", "version_reply"]
+__all__ = ["KNOWN_STATES", "external_holders", "push_status", "ssdp", "version_reply"]

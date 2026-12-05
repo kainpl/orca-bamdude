@@ -438,6 +438,25 @@ def test_a_slot_the_fresh_state_cannot_confirm_is_refused_not_guessed(raw, statu
         pinned_mapping(Mapped(raw), status)
 
 
+X2D = {  # two extruders BamDude can describe whole, so Orca was shown both external holders (dialect.vir_slot)
+    "nozzles": [{}, {}],
+    "temperatures": {"nozzle": 30.0, "nozzle_target": 0.0, "nozzle_2": 30.0, "nozzle_2_target": 0.0},
+    "active_extruder": 0,
+    "ams": [{"id": 0, "tray": [{"id": 0}]}],
+    "vt_tray": [{"id": 254, "tray_type": "PLA"}, {"id": 255, "tray_type": None}],
+}
+
+
+def test_on_two_extruders_an_external_spool_orca_chose_is_its_own_holder():
+    # rc _parse_tray_info names an external spool by its holder's id: 254 the left one, 255 the main (right) one.
+    assert pinned_mapping(Mapped('[{"ams_id":254,"slot_id":0},{"ams_id":0,"slot_id":0}]'), X2D) == (254, 0)
+
+
+def test_on_two_extruders_an_empty_holder_is_refused():
+    with pytest.raises(FilamentError):
+        pinned_mapping(Mapped('[{"ams_id":255,"slot_id":0}]'), X2D)
+
+
 @pytest.mark.parametrize("raw", ["", "[]", '[{"ams_id":255,"slot_id":255}]', None])
 def test_no_named_slot_is_nothing_to_pin(raw):
     assert pinned_mapping(Mapped(raw), TWO_AMS) is None

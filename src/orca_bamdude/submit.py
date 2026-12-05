@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 
 from . import inspector, staging
 from .api import Capabilities
+from .dialect import external_holders
 from .inspector import Inspection, InspectionError
 from .journal import Journal, JournalError
 from .staging import Staged, StagingError
@@ -72,7 +73,6 @@ class FilamentError(ValueError):
 
 
 _UNUSED = (255, 255)  # Orca's ams_mapping2 entry for a filament the plate does not use
-_EXTERNAL = (255, 0)  # Orca's main external holder: the one vt_tray the dialect shows it (dialect.push_status)
 _PLAIN_UNITS, _HT_FIRST, _HT_UNITS = 4, 128, 8
 
 
@@ -81,9 +81,9 @@ def pinned_mapping(params, status) -> tuple[int, ...] | None:
     ``None`` when it named none.
 
     The ids are BamDude's own (``printer_feed_snapshot``): a plain AMS slot ``unit * 4 + slot``, an AMS HT its unit
-    id, an external holder its tray id. Orca saw the farm's units under their BamDude ids, and an external spool only
-    when the printer has one nozzle and one holder -- so a slot is confirmed only against the same fresh status, and
-    anything else raises :class:`FilamentError`. The legacy ``ams_mapping`` is not read: it says -1 for an external
+    id, an external holder its tray id. Orca saw the farm's units under their BamDude ids and the external holders the dialect showed it
+    (:func:`dialect.external_holders`: one nozzle's one holder, or both of two extruders described whole) -- so a
+    slot is confirmed only against the same fresh status, and anything else raises :class:`FilamentError`. The legacy ``ams_mapping`` is not read: it says -1 for an external
     spool (P0) and cannot tell one from an unused filament."""
     raw = getattr(params, "ams_mapping2", "")
     if not raw:
@@ -98,8 +98,7 @@ def pinned_mapping(params, status) -> tuple[int, ...] | None:
     for unit in status.get("ams") or []:
         if isinstance(unit, dict) and isinstance(unit.get("id"), int):
             units[unit["id"]] = {t.get("id") for t in unit.get("tray") or [] if isinstance(t, dict)}
-    holders = [h for h in status.get("vt_tray") or [] if isinstance(h, dict)]
-    nozzles = status.get("nozzles") if isinstance(status.get("nozzles"), list) else []
+    shown = external_holders(status)
     pins = []
     for entry in entries:
         ams_id = entry.get("ams_id") if isinstance(entry, dict) else None
@@ -112,11 +111,10 @@ def pinned_mapping(params, status) -> tuple[int, ...] | None:
             pins.append(ams_id * 4 + slot)
         elif _HT_FIRST <= ams_id < _HT_FIRST + _HT_UNITS and slot == 0 and 0 in units.get(ams_id, ()):
             pins.append(ams_id)
-        elif (ams_id, slot) == _EXTERNAL and len(nozzles) <= 1 and len(holders) == 1:
-            holder = holders[0].get("id")
-            if isinstance(holder, bool) or not isinstance(holder, int) or not holders[0].get("tray_type"):
+        elif slot == 0 and ams_id in shown:
+            if not shown[ams_id].get("tray_type"):
                 raise FilamentError("external")
-            pins.append(holder)
+            pins.append(shown[ams_id]["id"])
         else:
             raise FilamentError("topology")
     return tuple(pins) if any(pin >= 0 for pin in pins) else None

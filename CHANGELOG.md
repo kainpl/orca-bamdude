@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- **Printers with two extruders (H2D, X2D, H2C) show both.** OrcaSlicer counted one extruder, so its Print
+  dialog matched filament only against the right side and put a spool loaded in an AMS on the left one down as the
+  external spool. The plugin now tells it about both extruders -- their temperatures, hotends, which slot feeds
+  each -- and both external spools in their own holders, so the Device tab and the Print dialog show each AMS on
+  its side and match filament to it, and choosing "The slots chosen in OrcaSlicer" in the plugin's window can
+  name the left or the right external spool. When BamDude does not know all of it, nothing changes from before.
 - **Sending works on OrcaSlicer 2.5.0-rc and every newer version.** It was enabled for 2.5.0-rc alone, so on
   2.5.3 Print and Send were refused with "this OrcaSlicer version is not supported for sending". An older 2.5
   build, or one whose version cannot be read, still monitors without sending, and the notice now says which

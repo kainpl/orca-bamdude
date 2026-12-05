@@ -2,7 +2,8 @@
 
 Every key and its JSON type below is the one the rc parser reads (``MachineObject::parse_json``,
 ``DevFilaSystemParser::ParseV1_0``, ``MachineObject::parse_vt_tray``, ``DevBed``, ``DevChamber``, ``DevStorage``,
-``DevNozzleSystemParser::ParseV1_0``, the ``get_version`` branch): a wrong type throws inside the host's parser, so the
+``DevNozzleSystemParser::ParseV1_0``, ``parse_new_info`` with ``ExtderSystemParser::ParseV2_0`` and
+``DevNozzleSystemParser::ParseV2_0``, the ``get_version`` branch): a wrong type throws inside the host's parser, so the
 tests pin types as well as values. What the server does not know is not sent at all.
 """
 
@@ -174,8 +175,8 @@ def test_a_missing_temperature_is_not_sent():
 
 
 def test_a_second_nozzle_means_no_nozzle_temperature_at_all():
-    # Orca's single-extruder fields name its MAIN (right) extruder; BamDude's index 0 is the left one, and the
-    # two-extruder object is read field by field without checks (ParseV2_0). Neither is guessed.
+    # Orca's single-extruder fields name its MAIN (right) extruder; BamDude's nozzle is the left one. Without the facts
+    # the two-extruder object needs (here: the active extruder) it is not sent either: ParseV2_0 has no checks.
     two = [
         {"nozzle_type": "hardened_steel", "nozzle_flow": "standard", "nozzle_diameter": "0.4"},
         {"nozzle_type": "stainless_steel", "nozzle_flow": "high_flow", "nozzle_diameter": "0.4"},
@@ -257,9 +258,9 @@ def test_a_tray_without_a_filament_profile_still_names_its_type():
     assert tray == {"id": "0", "tray_type": "PLA", "tray_info_idx": "", "tray_color": "112233FF"}
 
 
-def _flag(info: str, start: int, count: int) -> int:
-    """rc ``DevUtil::get_flag_bits(std::string, start, count)``: the string read as hex."""
-    return (int(info, 16) >> start) & ((1 << count) - 1)
+def _flag(value, start: int, count: int) -> int:
+    """rc ``DevUtil::get_flag_bits``: a string read as hex (the AMS ``info``), an int as it is (``device``)."""
+    return ((int(value, 16) if isinstance(value, str) else value) >> start) & ((1 << count) - 1)
 
 
 @pytest.mark.parametrize("unit_id", [128, 129])
@@ -402,7 +403,7 @@ RIGHT = {"id": 255, "tray_type": "PETG", "tray_info_idx": "GFG00", "tray_color":
 )
 def test_on_two_nozzles_no_external_spool_is_moved_to_the_main_holder(spools):
     # rc writes a single vt_tray into its main (right) holder whatever its id; BamDude's 254 is the left holder.
-    # Which side a spool is on is not guessed: on two nozzles the external spools are not sent.
+    # Which side a spool is on is not guessed: without the two-extruder object the external spools are not sent.
     p = pushed(nozzles=TWO_NOZZLES, temperatures={"bed": 60.0}, vt_tray=spools)
     assert "vt_tray" not in p and "vir_slot" not in p
 
@@ -415,6 +416,144 @@ def test_two_external_holders_mean_two_nozzles_even_without_nozzle_facts():
 def test_one_nozzle_and_one_external_spool_is_the_virtual_tray():
     p = pushed(vt_tray=[LEFT])
     assert p["vt_tray"]["tray_type"] == "PLA"
+
+
+# -- two extruders ---------------------------------------------------------------------------------------------------
+
+EXTRUDER_KEYS = {"id", "filam_bak", "info", "temp", "spre", "snow", "star", "stat", "hnow"}  # rc ParseV2_0, unchecked
+NO_SLOT = 0xFFFF
+
+
+def two_extruders(**overrides) -> dict:
+    """An X2D as BamDude reports it: the left extruder (1) is active and fed from AMS 0 slot 0."""
+    facts = {
+        "nozzles": TWO_NOZZLES,
+        "temperatures": {
+            "bed": 60.0,
+            "bed_target": 60.0,
+            "nozzle": 221.4,  # BamDude's nozzle is the left extruder (1), nozzle_2 the right one (0)
+            "nozzle_target": 220.0,
+            "nozzle_2": 24.0,
+            "nozzle_2_target": 0.0,
+        },
+        "active_extruder": 1,
+        "ext_has_filament": {"0": False, "1": True},
+        "ext_has_nozzle": {"0": True, "1": True},
+        "extruder_slots": {
+            "0": {"ams_id": None, "slot_id": None, "has_filament": False},
+            "1": {"ams_id": 0, "slot_id": 2, "has_filament": True},
+        },
+        "nozzle_rack": [
+            {"id": 0, "nozzle_type": "HS01", "nozzle_diameter": "0.4", "wear": 0, "stat": 0},
+            {"id": 1, "nozzle_type": "HH01", "nozzle_diameter": "0.6", "wear": 0, "stat": 0},
+            {"id": 16, "nozzle_type": "HS01", "nozzle_diameter": "0.4"},  # an H2C rack slot
+        ],
+        "ams": [{"id": 0, "module_type": "n3f", "tray": [{"id": 0, "tray_type": "PETG", "tray_info_idx": "GFG99"}]}],
+        "ams_extruder_map": {"0": 1},
+        "vt_tray": [LEFT, {"id": 255, "tray_type": None}],
+    }
+    facts.update(overrides)
+    return pushed(**facts)
+
+
+def _extruder(p: dict, ext_id: int) -> dict:
+    (entry,) = [e for e in p["device"]["extruder"]["info"] if e["id"] == ext_id]
+    return entry
+
+
+def test_two_extruders_are_orcas_two_extruder_object_with_every_key_it_reads():
+    # Orca reads device.extruder key by key without checks (ExtderSystemParser::ParseV2_0): every key, every int.
+    p = two_extruders()
+    extruder = p["device"]["extruder"]
+    assert [e["id"] for e in extruder["info"]] == [0, 1]
+    for entry in extruder["info"]:
+        assert set(entry) == EXTRUDER_KEYS
+        assert entry["filam_bak"] == []
+        assert all(isinstance(entry[k], int) and not isinstance(entry[k], bool) for k in EXTRUDER_KEYS - {"filam_bak"})
+    state = extruder["state"]
+    # bits 0-3 count, 4-7 current, 8-11 target, 12-14 switching (idle), 15-18 loading extruder, 19 busy loading
+    assert (_flag(state, 0, 4), _flag(state, 4, 4), _flag(state, 8, 4)) == (2, 1, 1)
+    assert (_flag(state, 12, 3), _flag(state, 15, 4), _flag(state, 19, 1)) == (0, 1, 0)
+
+
+def test_each_extruder_has_its_own_temperature_filament_and_slot():
+    p = two_extruders()
+    right, left = _extruder(p, 0), _extruder(p, 1)
+    assert (_flag(right["temp"], 0, 16), _flag(right["temp"], 16, 16)) == (24, 0)  # BamDude's nozzle_2
+    assert (_flag(left["temp"], 0, 16), _flag(left["temp"], 16, 16)) == (221, 220)  # BamDude's nozzle
+    assert (_flag(left["info"], 1, 1), _flag(left["info"], 3, 1)) == (1, 1)  # filament in it, a hotend on it
+    assert (_flag(right["info"], 1, 1), _flag(right["info"], 3, 1)) == (0, 1)
+    assert left["snow"] == (0 << 8) | 2 and right["snow"] == NO_SLOT  # the slot feeding it: ams << 8 | slot
+    assert left["spre"] == left["star"] == right["spre"] == right["star"] == NO_SLOT  # not known per extruder
+    assert (left["hnow"], right["hnow"]) == (1, 0)  # each extruder's own hotend
+    assert left["stat"] == right["stat"] == 0
+
+
+def test_a_hotend_is_there_unless_the_printer_said_it_is_not():
+    # Bambu Studio's default (m_has_nozzle true: "A/P series does not support nozzle detection").
+    p = two_extruders(ext_has_nozzle={"0": False})
+    assert _flag(_extruder(p, 0)["info"], 3, 1) == 0
+    assert _flag(_extruder(p, 1)["info"], 3, 1) == 1
+
+
+def test_the_two_extruder_object_comes_with_the_four_keys_orca_reads_it_beside():
+    # rc parse_new_info reads device only when cfg, fun, aux and stat are present; empty, their own sections are skipped.
+    p = two_extruders()
+    assert (p["cfg"], p["fun"], p["aux"], p["stat"]) == ("", "", "", "")
+
+
+def test_the_extruders_hotends_are_orcas_nozzles_and_a_rack_slot_is_not():
+    nozzles = two_extruders()["device"]["nozzle"]
+    assert nozzles == {"info": [{"id": 0, "type": "HS01", "diameter": 0.4}, {"id": 1, "type": "HH01", "diameter": 0.6}]}
+
+
+@pytest.mark.parametrize(
+    "rack",
+    [
+        [
+            {"id": 0, "nozzle_type": "", "nozzle_diameter": "0.4"},
+            {"id": 1, "nozzle_type": "HS01", "nozzle_diameter": "x"},
+        ],
+        [{"id": 0, "nozzle_type": "HS01", "nozzle_diameter": None}, {"id": 1, "nozzle_type": None}],
+        [],
+    ],
+)
+def test_a_hotend_of_unknown_type_or_diameter_is_not_a_nozzle(rack):
+    p = two_extruders(nozzle_rack=rack)
+    assert "nozzle" not in p["device"]
+    assert "extruder" in p["device"]
+
+
+def test_on_two_extruders_both_external_spools_keep_their_own_holder():
+    p = two_extruders()
+    assert "vt_tray" not in p
+    assert p["vir_slot"] == [
+        {"id": "254", "tray_type": "PLA", "tray_info_idx": "GFA00", "tray_color": "FF0000FF"},
+        {"id": "255"},  # an empty holder says so: Orca would otherwise keep the spool it last saw there
+    ]
+
+
+def test_the_ams_on_two_extruders_still_names_its_extruder():
+    (unit,) = two_extruders()["ams"]["ams"]
+    assert (_flag(unit["info"], 0, 4), _flag(unit["info"], 8, 4)) == (3, 1)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"active_extruder": None},
+        {"active_extruder": 2},
+        {"active_extruder": True},
+        {"temperatures": {"nozzle": 221.0, "nozzle_target": 220.0, "nozzle_2_target": 0.0}},
+        {"temperatures": {"nozzle": 221.0, "nozzle_target": 220.0, "nozzle_2": 24.0}},
+        {"temperatures": {"nozzle": "221", "nozzle_target": 220.0, "nozzle_2": 24.0, "nozzle_2_target": 0.0}},
+        {"direct_rack": True},  # one toolhead with a rack is not two extruders
+    ],
+)
+def test_without_every_fact_the_two_extruder_object_needs_none_of_it_is_sent(overrides):
+    p = two_extruders(**overrides)
+    for key in ("device", "cfg", "fun", "aux", "stat", "vir_slot", "vt_tray", "nozzle_temper"):
+        assert key not in p
 
 
 # -- a printer BamDude cannot reach ----------------------------------------------------------------------------------
