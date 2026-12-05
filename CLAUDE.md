@@ -177,7 +177,9 @@ locally installed plugin's settings, storage and permissions by it. One installe
 keyed by its listing's UUID and unpacked under `orca_plugins/_subscribed/<user>/<uuid>/` (storage
 `plugin_data/_subscribed/<user>/<uuid>`); `orca_adapter.install_facts` knows both layouts, and an installation with
 no settings of its own reads, then saves as its own, those of the other one (`stored_base`; a preset's override
-likewise), so a switch keeps the connection. A stable release also goes to Orca Cloud (`release.yml`, the
+likewise), so a switch keeps the connection. Only this plugin's installations count (`other_installations`: the
+wheel's fixed key, or a Plugin Hub folder holding this package), never another plugin's entry under our capability's
+name, and an entry's self-reported `plugin_version` decides nothing. A stable release also goes to Orca Cloud (`release.yml`, the
 `ORCACLOUD_PUBLISH_URL` variable, `docs/orca-cloud.md` as the listing description; `CONTRIBUTING.md`). `tools/build_wheel.py` builds it reproducibly (sorted members, fixed
 timestamps and modes; `.gitattributes` keeps every checkout LF so a local build equals CI's).
 

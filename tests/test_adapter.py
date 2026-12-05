@@ -164,11 +164,41 @@ def test_its_own_settings_win_over_the_other_installations(cloud):
     assert cloud.read_base(AGENT, key=LOCAL_KEY) == OTHER and not cloud.notifications
 
 
-def test_of_several_other_installations_the_newest_plugin_version_is_taken(cloud):
-    cloud.write_base(AGENT, BASE, key="orca_bamdude_newer_any", version="1.0.0")
-    cloud.write_base(AGENT, OTHER, key=LOCAL_KEY, version="0.9.0")
+def test_a_foreign_entry_naming_this_plugins_capability_is_never_taken(cloud):
+    # Another plugin may save an entry under our capability's name: only this plugin's own installations count, and the
+    # plugin_version an entry reports decides nothing (commit security review, 2026-12-05).
+    cloud.write_base(AGENT, OTHER, key="someone_else", version="99.0.0")
     assert cloud.load()
-    assert ui_entry(cloud).connection.base_url == "https://farm.example"
+    assert "https://other.example" not in cloud.requests[0]["network"]
+    ui_entry(cloud)
+    assert cloud.read_base(AGENT) is None and not cloud.notifications
+
+
+def test_a_foreign_preset_override_naming_this_plugins_capability_is_never_taken(cloud):
+    cloud.write_base(AGENT, BASE)
+    cloud.set_override(AGENT, {"server_url": "https://other.example"}, key="someone_else")
+    assert cloud.load()
+    assert ui_entry(cloud).source == "base"
+
+
+def _hub_install(host, user="42", key=CLOUD_KEY):
+    (host.plugins_dir / "_subscribed" / user / key / "__whl_extracted__" / "orca_bamdude").mkdir(parents=True)
+
+
+def test_a_wheel_install_takes_over_a_plugin_hub_installs_settings(host):
+    _hub_install(host)
+    host.write_base(AGENT, BASE, key=CLOUD_KEY)
+    assert host.load()
+    assert ui_entry(host).connection.base_url == "https://farm.example"
+    assert host.read_base(AGENT) == BASE
+
+
+def test_a_plugin_hub_key_without_this_plugin_in_its_folder_is_not_taken(host):
+    _hub_install(host, key="22222222-3333-4444-5555-666666666666")  # another Plugin Hub install, not this key
+    host.write_base(AGENT, BASE, key=CLOUD_KEY)
+    assert host.load()
+    ui_entry(host)
+    assert host.read_base(AGENT) is None and not host.notifications
 
 
 def test_another_installations_entry_without_an_address_is_not_taken(cloud):

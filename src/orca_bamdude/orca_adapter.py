@@ -16,7 +16,6 @@ import encodings.cp437  # noqa: F401 -- lazy stdlib codecs are imported at load,
 import encodings.idna  # noqa: F401
 import json
 import os
-import re
 import subprocess
 import sys
 import threading
@@ -36,6 +35,8 @@ AGENT_CAPABILITY = "BamDudePrinter"
 AGENT_NAME = "BamDude"
 PAGE_CAPABILITY = "BamDude"
 RELAY_ORIGIN = "http://127.0.0.1"
+WHEEL_KEY = "orca_bamdude_any"  # a local install's key: the fixed wheel name (tools/build_wheel.py)
+PACKAGE = __name__.split(".")[0]
 OK, ERR, ERR_NOT_SUPPORTED = 0, -1, -7010
 NOTIFICATION_LEVELS = {"Regular": "RegularNotificationLevel", "Warning": "WarningNotificationLevel"}
 
@@ -73,17 +74,32 @@ def storage_path(facts: dict) -> str | None:
     return os.path.join(data, facts["plugin_key"])
 
 
-def _version_key(text) -> tuple:
-    return tuple(int(m.group()) if (m := re.match(r"\d+", part)) else 0 for part in str(text or "").split("."))
+def other_installations(facts: dict) -> frozenset:
+    """The keys of this plugin's other installations: the wheel's fixed key, and each Plugin Hub install whose
+    folder holds this package. Read at import, outside the audit; an entry another plugin saved under our
+    capability's name is none of them (commit security review, 2026-12-05).
+    """
+    if not facts["data_dir"] or not facts["plugin_key"]:
+        return frozenset()
+    keys = {WHEEL_KEY}
+    subscribed = os.path.join(facts["data_dir"], "orca_plugins", "_subscribed")
+    try:
+        for user in os.listdir(subscribed):
+            for key in os.listdir(os.path.join(subscribed, user)):
+                if os.path.isdir(os.path.join(subscribed, user, key, "__whl_extracted__", PACKAGE)):
+                    keys.add(key)
+    except OSError:
+        pass
+    return frozenset(keys - {facts["plugin_key"]})
 
 
 def stored_base(facts: dict) -> tuple:
     """The agent's base entry in ``orca_plugins/config.json`` and the plugin key it is stored under, read as a file
     (no API exists before ``on_load``): ``(config, key)``, or ``(None, None)``.
 
-    This installation's own entry; while it has none, another installation's of this plugin -- a local wheel and a
-    Plugin Hub install have different keys, so switching between them would otherwise start with no settings. Of
-    those that name a server, the newest plugin version, then the one saved last.
+    This installation's own entry; while it has none, another installation's of this plugin (``OTHER_INSTALLS``) --
+    a local wheel and a Plugin Hub install have different keys, so switching between them would otherwise start with
+    no settings. Of those that name a server, the one saved last.
     """
     if not facts["data_dir"] or not facts["plugin_key"]:
         return None, None
@@ -101,15 +117,11 @@ def stored_base(facts: dict) -> tuple:
     for entry in ours:
         if entry.get("plugin_key") == facts["plugin_key"]:
             return _object(entry.get("cap_config")), facts["plugin_key"]
-    others = []
-    for position, entry in enumerate(ours):
+    for entry in reversed(ours):
         config = _object(entry.get("cap_config"))
-        if isinstance(config, dict) and config.get("server_url") and isinstance(entry.get("plugin_key"), str):
-            others.append(((_version_key(entry.get("plugin_version")), position), config, entry["plugin_key"]))
-    if not others:
-        return None, None
-    _rank, config, key = max(others, key=lambda other: other[0])
-    return config, key
+        if entry.get("plugin_key") in OTHER_INSTALLS and isinstance(config, dict) and config.get("server_url"):
+            return config, entry["plugin_key"]
+    return None, None
 
 
 def read_base(facts: dict) -> dict | None:
@@ -176,6 +188,7 @@ def _push(level, text, hyper_text, on_click):
 
 
 INSTALL = install_facts(__file__)
+OTHER_INSTALLS = other_installations(INSTALL)
 LOAD_ID = uuid.uuid4().hex
 _STORAGE = storage_path(INSTALL)
 _REQUESTED, _DECISION = _begin(INSTALL, _STORAGE, LOAD_ID)
@@ -218,10 +231,10 @@ def _preset_override():
             return config, name, None
     # None of this installation's own: the last one another installation of this plugin saved for the preset, if it
     # names a server (a local wheel and a Plugin Hub install have different keys; the preset names the agent, not
-    # the key) -- falling back to base there could send the key to the global server.
+    # the key) -- falling back to base there could send the key to the global server. Never another plugin's.
     for entry in reversed(ours):
         config = _object(entry.get("cap_config"))
-        if isinstance(config, dict) and config.get("server_url"):
+        if entry.get("plugin_key") in OTHER_INSTALLS and isinstance(config, dict) and config.get("server_url"):
             return config, name, None
     return None, name, None
 
