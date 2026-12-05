@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- **Sending works on OrcaSlicer 2.5.0-rc and every newer version.** It was enabled for 2.5.0-rc alone, so on
+  2.5.3 Print and Send were refused with "this OrcaSlicer version is not supported for sending". An older 2.5
+  build, or one whose version cannot be read, still monitors without sending, and the notice now says which
+  version sending needs.
+- **A log of its own.** OrcaSlicer's log says only that a send failed; the plugin now writes
+  `orca_plugins/plugin_data/orca_bamdude_any/logs/orca-bamdude.log` in OrcaSlicer's data folder: OrcaSlicer's version and whether sending is
+  on, every notification, every send's outcome with its reason, a connection to the server lost and found again,
+  a refused printer. Never the server's address, the key, an access code or a proxy header; about 1.5 MB at most.
 - **A library folder for what you send.** On the BamDude tab, choose the library folder files from OrcaSlicer
   go into; the send window starts with it and offers every folder your key may upload into. The folder is kept
   for each BamDude server separately. If the folder cannot take the file -- deleted meanwhile, no longer

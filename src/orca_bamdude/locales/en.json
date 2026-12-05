@@ -77,7 +77,7 @@
     "generic": "the request was refused ({code}).",
     "plate_ambiguous": "the file does not hold the plate OrcaSlicer named. Slice again and send once more.",
     "not_sliced": "the file holds no sliced plate.",
-    "host_version": "this OrcaSlicer version is not supported for sending. Monitoring still works.",
+    "host_version": "sending needs OrcaSlicer 2.5.0-rc or newer. Monitoring still works.",
     "not_permitted": "the API key may not do this. The BamDude tab names the missing right.",
     "connector_disabled": "the connector is switched off on the BamDude server.",
     "hash_mismatch": "the server received different bytes than the plugin sent. Nothing was queued.",

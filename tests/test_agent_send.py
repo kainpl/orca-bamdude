@@ -126,6 +126,22 @@ def test_a_print_from_orca_reaches_the_farms_queue(host, farm, tmp_path):
     assert "X1C left" in host.notifications[-1]["text"]
 
 
+def test_a_send_an_older_orcaslicer_may_not_make_is_logged_with_its_reason_and_no_secret(host, farm, tmp_path):
+    real_info = host.orca.host.app_info
+    host.orca.host.app_info = lambda: {**real_info(), "version": "2.4.0"}
+    dev = connected(host)
+    params = Params(dev, _project(tmp_path, (1,)), 1, "Cube")
+    thread, result, _updates = _job(host, "start_local_print", params)
+    thread.join(10)
+    assert result["code"] == -1
+    assert not farm.requests("/connector/files") and not farm.requests("/connector/submissions")
+    log = (host.storage_dir / "logs" / "orca-bamdude.log").read_text(encoding="utf-8")
+    assert " host plugin=" in log and "orcaslicer=2.4.0 sending=off" in log
+    assert " send result=refused code=host_version file=Cube printer=" in log
+    assert " notice level=" in log
+    assert "bd_test_key" not in log and "127.0.0.1" not in log and "/base" not in log
+
+
 def test_a_cancel_while_the_window_is_open_returns_at_once_and_sends_nothing(host, farm, tmp_path):
     dev = connected(host)
     pressed = threading.Event()

@@ -37,9 +37,9 @@ in BamDude's web interface.
 
 ## Requirements
 
-- **OrcaSlicer 2.5.0-rc**, with *Preferences → Developer → Use printer agents instead of print hosts* enabled.
-  Sending is enabled for this version only; on another one the plugin still monitors and shows the camera, and the
-  tab says why it does not send. Earlier OrcaSlicer releases have no plugins at all; use the Virtual Printer there.
+- **OrcaSlicer 2.5.0-rc or newer**, with *Preferences → Developer → Use printer agents instead of print hosts*
+  enabled. On an older 2.5 build, or one whose version cannot be read, the plugin still monitors and shows the
+  camera but does not send, and the tab says why. Earlier OrcaSlicer releases have no plugins at all; use the Virtual Printer there.
   The plugin has been tried in OrcaSlicer on Windows 11; on Linux and macOS only its tests have run, not OrcaSlicer.
 - **A BamDude server with the slicer connector** (`/api/v1/connector/`) — the first BamDude release that has it.
 - **A BamDude API key** for the plugin. What the plugin can do follows the key's rights: `printers:read` for the
@@ -107,6 +107,14 @@ address or change the key, OrcaSlicer shows "Connect … failed" at every start 
 the Device tab; the old entries stay under *My Device*, which is OrcaSlicer's own list. To move a farm to another
 machine, use BamDude's backup and restore: a byte-for-byte copy at the same address cannot be told apart from the
 original.
+
+### The plugin's log
+
+OrcaSlicer's own log says only that a send failed. The plugin keeps its own, `orca_plugins/plugin_data/orca_bamdude_any/logs/orca-bamdude.log` in OrcaSlicer's
+data folder (`%APPDATA%\OrcaSlicer` on Windows): OrcaSlicer's version and whether sending is on, every
+notification, every send's outcome with its reason, a connection to the server lost and found again, a refused
+printer. It never holds the server's address, the API key, an access code or a proxy header. It is kept to about
+1.5 MB: three files of 512 KB.
 
 ## Using it
 

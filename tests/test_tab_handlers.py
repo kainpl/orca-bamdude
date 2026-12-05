@@ -164,7 +164,7 @@ def test_a_dashboard_not_yet_allowed_is_not_opened(host, farm, monkeypatch):
 
 
 def test_on_an_unsupported_orcaslicer_the_history_neither_offers_nor_runs_a_writer(tmp_path):
-    # H4 review R4 (Codex's reproduction): spec r2 §10 -- resume and "send as new" are writers, for 2.5.0-rc only.
+    # H4 review R4 (Codex's reproduction): spec r2 §10 -- resume and "send as new" are writers, for 2.5.0-rc and newer.
     import uuid
 
     from orca_bamdude.journal import Journal
@@ -175,7 +175,7 @@ def test_on_an_unsupported_orcaslicer_the_history_neither_offers_nor_runs_a_writ
         host.install()
         host.write_base(AGENT, {"server_url": farm.server.url + "/base", "api_key": KEY})
         real_info = host.orca.host.app_info
-        host.orca.host.app_info = lambda: {**real_info(), "version": "2.5.1"}
+        host.orca.host.app_info = lambda: {**real_info(), "version": "2.5.0-beta"}
         connected(host)
         assert adapter().RUNTIME.host_writable is False
         journal = Journal(str(host.storage_dir), ("server-1", "epoch-1", "actor-1"))

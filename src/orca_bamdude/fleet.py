@@ -197,6 +197,8 @@ class Fleet:
         # The tab's view (§8.2): ``tab_demand()`` -- live monitoring, unless minimised -- is asked every loop step;
         # ``on_view(view)`` receives every printer's rows, outside every lock. ``refresh_view`` reads once.
         self.tab_demand: Callable[[], bool] | None = None
+        # ``log(event, **fields)``: the plugin's log (``plugin_log``); codes and names only, never an address.
+        self.log: Callable[..., None] = lambda _event, **_fields: None
         self.on_view: Callable | None = None
         self._tab_wanted = False
         self._view_once = False
@@ -343,6 +345,7 @@ class Fleet:
                 stamp = self._stamp_locked()
             self._take_camera_down()  # under the publication lock: never after a newer admission (fix2 R2)
         if refused is not None:
+            self.log("connect_refused", reason=refused)
             self._emit("local_connect", stamp, FAILED, device_id, refused)
         self._update_wants()
         if wake is not None:

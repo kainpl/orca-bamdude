@@ -220,6 +220,7 @@ def announce(outcome: submit.Outcome, name: str, target_name: str) -> None:
         key, level = "send.unknown", "Warning"
     else:
         key, level = "send.refused", "Warning"
+    RUNTIME.log.write("send", result=outcome.result, code=outcome.code, file=name, printer=target_name or None)
     text = RUNTIME.say(key).replace("{file}", name).replace("{target}", target_name)
     text = text.replace("{folder}", folder or RUNTIME.say("send.root"))
     RUNTIME.notify(level, text.replace("{reason}", _reason(outcome)))
@@ -329,6 +330,9 @@ def send_job(kind: str, params, update_fn, cancel_fn) -> int:
             )
             announce(outcome, name, device.name)
             return outcome
+        except Exception as exc:
+            RUNTIME.log.failure("send_broke", exc, file=name, printer=device.name)
+            raise
         finally:
             RUNTIME.release(token)
 
@@ -384,6 +388,9 @@ def manual_send(token: str, target: submit.Target, target_name: str) -> bool:
                 )
             announce(outcome, name or RUNTIME.say("export.file"), target_name)
             return outcome
+        except Exception as exc:
+            RUNTIME.log.failure("send_broke", exc, file=name or None, printer=target_name)
+            raise
         finally:
             RUNTIME.release(admitted)
 

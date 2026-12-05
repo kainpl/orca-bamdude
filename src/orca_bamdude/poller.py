@@ -95,6 +95,9 @@ class Poller:
         self._workers: set[threading.Thread] = set()
         self._runner: threading.Thread | None = None
         self._stop = threading.Event()
+        # ``on_event(event, channel, error)``: a channel's first failure after an answer, its halt and its
+        # recovery -- for the plugin's log, outside every lock; a retry of the same failure is not repeated.
+        self.on_event: Callable[[str, str, BaseException | None], None] | None = None
 
     # ------------------------------------------------------------------ configuration
 
@@ -179,7 +182,7 @@ class Poller:
             value, error = channel.fetch(), None
         except Exception as exc:  # every failure is classified; none escapes the worker
             value, error = None, exc
-        deliver = False
+        deliver, event = False, None
         with self._lock:
             channel.in_flight = False
             now = self._clock()
@@ -188,19 +191,28 @@ class Poller:
                 return
             interval = self._interval(channel)
             if error is None:
+                if channel.failures:
+                    event = "read_recovered"
                 channel.failures, channel.last_success = 0, now
                 channel.next_due = now + interval
                 deliver = True
             else:
                 halt, retry_after = classify(error)
                 if halt is not None:
-                    channel.halted = halt
+                    channel.halted, event = halt, "read_halted"
                 else:
+                    if not channel.failures:
+                        event = "read_failed"
                     channel.failures += 1
                     delay = min(MAX_BACKOFF, interval * 2**channel.failures) * self._jitter()
                     if retry_after is not None:
                         delay = max(delay, min(retry_after, MAX_BACKOFF))
                     channel.next_due = now + max(interval, delay)
+        if event is not None and self.on_event is not None:
+            try:
+                self.on_event(event, channel.name, error)
+            except Exception:  # noqa: BLE001 -- a log never stops a read
+                pass
         if deliver:
             try:
                 channel.deliver(value)

@@ -279,6 +279,23 @@ def test_an_auth_or_configuration_failure_stops_the_channel_until_reconfigured(r
     assert status.calls == 2
 
 
+def test_the_log_hears_a_channels_first_failure_its_recovery_and_its_halt_once_each(rig):
+    poller, clock, jobs = rig
+    heard = []
+    poller.on_event = lambda event, channel, error: heard.append((event, channel, type(error).__name__))
+    status = Channel(TransportError("timeout"), TransportError("timeout"), "ok", HttpError(401, "auth", ""))
+    _add(poller, "status", 5, status)
+    for _ in range(4):
+        clock.now = poller.next_due("status")
+        poller.tick()
+        jobs.run_all()
+    assert heard == [
+        ("read_failed", "status", "TransportError"),
+        ("read_recovered", "status", "NoneType"),
+        ("read_halted", "status", "HttpError"),
+    ]
+
+
 def test_an_answer_from_an_older_connection_is_ignored(rig):
     poller, clock, jobs = rig
     status = Channel("old printer list")

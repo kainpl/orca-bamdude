@@ -7,15 +7,17 @@ and the settings it read on the UI thread.
 from __future__ import annotations
 
 import collections
+import re
 import threading
 from dataclasses import dataclass, field
 
-from . import i18n, permits, recovery
+from . import __version__, i18n, permits, recovery
 from .camera_relay import CameraRelay
 from .config import Connection
 from .exports import Exports
 from .fleet import Fleet, HostCallbacks
 from .journal import Journal
+from .plugin_log import PluginLog
 from .poller import TRACKED_SECONDS
 from .settings import Effective, Settings, effective, masked_view, origin, parse_base, slot_targets
 from .submit import UploadGate
@@ -25,7 +27,28 @@ from .tracking import Tracker
 NOTIFY_CAPACITY = 32
 SHUTDOWN_STAGES = ("cancel", "stop", "cleanup")
 STEP_DEADLINE = 2.0
-WRITER_HOST_VERSION = "2.5.0-rc"  # SoftFever_VERSION of the release the plugin was verified on (spec r2 §10)
+# Sending is for OrcaSlicer at or above the release the plugin was verified on (spec r2 §10; owner, 2026-12-05):
+# SoftFever_VERSION, ordered dev < alpha < beta < rc < the release.
+WRITER_HOST_FLOOR = "2.5.0-rc"
+_STAGES = {"dev": 0, "alpha": 1, "beta": 2, "rc": 3}
+
+
+def host_version_key(version) -> tuple[int, int, int, int] | None:
+    """``SoftFever_VERSION`` as an order -- ``2.5.0-beta`` < ``2.5.0-rc`` < ``2.5.0`` < ``2.5.3`` -- or ``None`` for a
+    string it is not."""
+    if not isinstance(version, str):
+        return None
+    match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:-(dev|alpha|beta|rc)\d*)?", version.strip())
+    if match is None:
+        return None
+    stage = _STAGES[match[4]] if match[4] else len(_STAGES)
+    return int(match[1]), int(match[2]), int(match[3]), stage
+
+
+def host_sends(version) -> bool:
+    """Whether this OrcaSlicer may send: at or above the floor; a version that cannot be read may not."""
+    key = host_version_key(version)
+    return key is not None and key >= host_version_key(WRITER_HOST_FLOOR)
 
 
 class LoadContext:
@@ -277,6 +300,8 @@ class Runtime:
         self._seen: dict[str, str] = {}  # this load's baseline of observed settings (H1 review R5)
         self.language = "en"
         self.host_writable = False  # until the UI thread has read OrcaSlicer's version
+        self.host_version: str | None = None
+        self.log = PluginLog(lambda: self.storage)  # logs/orca-bamdude.log in the storage folder
         self.upload_gate = UploadGate()  # one upload at a time for the whole plugin (§6.2 step 3)
         self.exports = Exports()  # the export folder's one-time tokens (§8.4)
         self.callbacks = HostCallbacks()
@@ -288,6 +313,8 @@ class Runtime:
         self.fleet.on_namespace = self._reconcile_namespace
         self.live = LiveMonitoring(lambda: self.storage)  # "Live monitoring" (§8.2): kept across starts
         self.fleet.tab_demand = self.live.wanted
+        self.fleet.log = self.log.write
+        self.fleet.poller.on_event = self._read_event
         # Following what was sent (§9.2-§9.4): the poll scheduler's 'tracked' channel, wanted while anything is
         # followed; the tracker classifies its own errors, so the channel never halts on one operation's.
         self.tracker = Tracker(
@@ -421,7 +448,14 @@ class Runtime:
             self._steps.append((SHUTDOWN_STAGES.index(stage), stage, fn, deadline))
 
     def notify(self, level, text: str, on_click=None, hyper_text: str = "") -> bool:
+        self.log.write("notice", level=getattr(level, "name", level), text=text)
         return self.notifier.notify(level, text, on_click=on_click, hyper_text=hyper_text)
+
+    def _read_event(self, event: str, channel: str, error: BaseException | None) -> None:
+        if error is None:
+            self.log.write(event, channel=channel)
+        else:
+            self.log.failure(event, error, channel=channel)
 
     # -- language and the fleet --------------------------------------------------------------------------------------
 
@@ -431,8 +465,12 @@ class Runtime:
 
     def set_host_version(self, version) -> None:
         """OrcaSlicer's version, read on the UI thread with the language; sending is for the one the plugin was
-        verified on (spec r2 §10): any other gets monitoring and the camera, and the tab says why."""
-        self.host_writable = version == WRITER_HOST_VERSION
+        verified on or a newer one (spec r2 §10): an older or unreadable one gets monitoring and the camera, and the
+        tab says why. The log hears it once per version."""
+        writable = host_sends(version)
+        if version != self.host_version or writable != self.host_writable:
+            self.log.write("host", plugin=__version__, orcaslicer=version, sending="on" if writable else "off")
+        self.host_version, self.host_writable = version, writable
 
     def say(self, key: str) -> str:
         return i18n.say(self.language, key)

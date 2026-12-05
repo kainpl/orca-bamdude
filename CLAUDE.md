@@ -119,8 +119,9 @@ API. User docs are `README.md` (en) and `README.uk.md` (uk); keep both in step w
   to one operation end only it, global ones pause tracking once ("Follow again" or new settings resume it),
   temporary ones back off that operation. Only a completed or unavailable job ends following; a day at most. The
   Runtime's `tracked` channel runs it; `Runtime.track()` wants and wakes it.
-- `tab.py` — the tab's own logic (§8): `Lease` (live monitoring: off at every load, ten minutes renewed only by the
-  person's actions, a minimised window pauses it), `check_connection` (the stepwise check), `fleet_rows` /
+- `tab.py` — the tab's own logic (§8): `LiveMonitoring` (the switch, kept in the storage folder's
+  `live_monitoring.json` across starts, on until the person switches it off; a minimised window pauses it --
+  owner 2026-12-05, replacing the ten-minute lease), `check_connection` (the stepwise check), `fleet_rows` /
   `history_rows` (what the page is told, field by field -- never a key, hash, body or address).
 - `ui.py` — the tab's page and the agent's config page, in OrcaSlicer's language: sentences as one escaped JSON
   object, every text a text node. The config page serves both dialogs by `getContext().scope` (rc
@@ -131,12 +132,19 @@ API. User docs are `README.md` (en) and `README.uk.md` (uk); keep both in step w
   it. 0 for accepted or unconfirmed (a negative code invites a duplicate send), -1 for a refusal.
 - `i18n.py` + `locales/{en,uk}.json` — the plugin's sentences, chosen by OrcaSlicer's language code (`uk*` →
   Ukrainian).
+- `plugin_log.py` — the plugin's own log, `logs/orca-bamdude.log` in the storage folder (512 KB, two older files):
+  OrcaSlicer's version and the writer decision, every notification, every send's outcome code, a poll channel's
+  first failure, halt and recovery, a refused connect, a send that broke. Callers pass codes, file and printer names,
+  HTTP statuses and exception class names (`error_fields`), never an address, key, access code, header, body or an
+  exception's message. A write never raises; lines before the storage is known wait in a bounded buffer.
 - `service.py` — one `Runtime` per load (capability refcount, admission before the fence, shutdown steps with
   deadlines, settings snapshots by revision and generation), its `LoadContext` fence that every callback handed to
   OrcaSlicer checks, the `Notifier` — the only caller of the blocking `push_notification`, never waited for at
   shutdown — and the `StateWriter`, the one thread that writes `state.json`, closed in the same step as admission.
   Shutdown cleans up only after every owner is known to have finished; the UI thread never waits for the state
-  file's lock. A held target gets a connection only once the state file no longer holds it: a release is judged by
+  file's lock. Sending is for OrcaSlicer at or above `WRITER_HOST_FLOOR` (`host_sends`: `SoftFever_VERSION` ordered
+  dev < alpha < beta < rc < release; unreadable = no sending; owner 2026-12-05, was the exact 2.5.0-rc).
+  A held target gets a connection only once the state file no longer holds it: a release is judged by
   the writer under the lock and the snapshot is decided again after the write; a state file that cannot be read is
   no connection. Every published snapshot goes to the `Fleet`, outside the lock; the fleet's thread and the camera
   relay start at the first UI entry, and their stop is the Runtime's own shutdown step.
