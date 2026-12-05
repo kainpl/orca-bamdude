@@ -82,8 +82,11 @@ of OrcaSlicer.
    off — or a proxy that needs headers of its own. A plain `http://` address needs neither. After a new address,
    restart OrcaSlicer and allow it.
 3. **Check the connection** in the tab: it goes step by step and says what is missing.
-4. In your printer preset choose *Printer Agent → BamDude*, then pick a farm printer on the Device tab. The first time,
-   OrcaSlicer asks for an access code: any code will do — the farm's API key is what counts.
+4. In your printer preset choose *Printer Agent → BamDude* and **save the preset**: the agent belongs to the saved
+   preset, and until it is saved the farm's printers do not come into the Device list. Then pick a farm printer on the
+   Device tab. The first time, OrcaSlicer asks for an access code: any code will do — the farm's API key is what
+   counts. OrcaSlicer remembers every printer it has seen, so after a new key or a server restore old entries stay in
+   the list; the guide says how to clear them.
 
 **The API key is stored in plain text** in OrcaSlicer's plugin configuration file (`orca_plugins/config.json` in
 OrcaSlicer's data folder), as OrcaSlicer stores every plugin's settings. Once saved it is never shown in the tab, and
