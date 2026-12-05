@@ -125,8 +125,9 @@ original.
   "Failed to send the print job", and the plugin's notification says the send was cancelled.
 - **An answer the farm did not give in time** is shown as *not confirmed yet*, never as a failure, and is checked
   again when OrcaSlicer starts. Check it in the tab's history rather than sending the same plate twice.
-- **The export folder** (optional): the tab lists the sliced 3MF files in it and sends one to a printer or the
-  AutoQueue.
+- **The export folder** (optional): the tab lists the sliced 3MF files in it, sends one to a printer or the
+  AutoQueue, and deletes one or all of them. OrcaSlicer asks before each delete, unless the plugin has Full
+  access in its plugin settings.
 - **Live monitoring** in the tab reads the whole farm only while it is on. It starts off and switches itself off ten
   minutes after your last action in the tab; each action starts the ten minutes again. "Refresh" reads once.
 - **Notifications** appear on OrcaSlicer's Prepare and Preview tabs; the BamDude tab's history shows each send's last

@@ -488,6 +488,14 @@ class Fleet:
                 return None
             return self._client, self._capabilities, self._snapshot
 
+    def connection(self):
+        """This generation's client and settings snapshot while the settings name a server, even before any read has
+        learnt its capabilities (no printer chosen, live monitoring off) -- or ``None``."""
+        with self._lock:
+            if self._client is None or self._snapshot is None:
+                return None
+            return self._client, self._snapshot
+
     # -- state ---------------------------------------------------------------------------------------------------------
 
     @property

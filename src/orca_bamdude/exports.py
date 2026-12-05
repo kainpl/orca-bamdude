@@ -5,7 +5,8 @@ depth, plain ``.3mf`` files only, no symbolic link, junction or other reparse po
 opaque, one-time, short-lived token per file, bound to the connection generation, the folder, the file's relative
 path, size and modification time. A path from the page is never accepted. At send time the token is spent first, and
 the file must still be a plain file inside the folder (its real path; a link that leads out is refused) with the size
-and time it was listed with. Staging then checks the file against change again while it copies it.
+and time it was listed with. Staging then checks the file against change again while it copies it. A delete spends
+its token by the same checks, so only a listed file, unchanged, is ever deleted -- never a path the page names.
 """
 
 from __future__ import annotations
@@ -112,6 +113,21 @@ class Exports:
 
     def resolve(self, token: str, root: str, generation: int) -> str:
         """The real path of the file ``token`` was issued for -- or :class:`ExportError`. The token is spent."""
+        return self._spend(token, root, generation)[0]
+
+    def remove(self, token: str, root: str, generation: int) -> str:
+        """Deletes the file ``token`` was issued for, by the same checks as a send, and returns its relative path.
+        Every refusal is :class:`ExportError` and leaves the file alone: a delete the system refuses -- OrcaSlicer's own
+        question answered No, which its audit hook raises from ``os.remove`` as :class:`PermissionError`, among them --
+        is ``delete_refused``, naming the file."""
+        path, relative = self._spend(token, root, generation)
+        try:
+            os.remove(path)
+        except OSError as exc:
+            raise ExportError("delete_refused", relative) from exc
+        return relative
+
+    def _spend(self, token: str, root: str, generation: int) -> tuple[str, str]:
         with self._lock:
             issued = self._issued.get(token)
             if issued is None:
@@ -137,4 +153,4 @@ class Exports:
             )  # a folder on the way was swapped for a link that leads out
         if info.st_size != issued.size or info.st_mtime_ns != issued.mtime_ns:
             raise ExportError("changed", issued.relative)
-        return os.path.realpath(path)
+        return os.path.realpath(path), issued.relative

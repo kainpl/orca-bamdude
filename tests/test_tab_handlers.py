@@ -283,7 +283,121 @@ def test_a_server_that_does_not_file_into_folders_is_told_to_the_page(host, farm
 def test_with_no_connection_the_page_hears_there_are_no_folders(host, farm, monkeypatch):
     connected(host)
     monkeypatch.setattr(adapter().RUNTIME.fleet, "send_context", lambda: None)  # the connection is gone
+    monkeypatch.setattr(adapter().RUNTIME.fleet, "connection", lambda: None)
     host.page_message({"op": "folders"})
     assert wait_for(lambda: posts(host, "folders"))
     answer = posts(host, "folders")[-1]
     assert (answer["supported"], answer["connected"], answer["rows"]) == (False, False, [])
+
+
+def test_the_folders_come_without_a_printer_chosen_or_live_monitoring(tmp_path):
+    """OrcaSlicer just started: no BamDude printer connected, live monitoring off, so the fleet has read no
+    capabilities yet -- the tab asks the server itself instead of saying there is no connection."""
+    from test_agent_send import FolderFarm
+
+    farm = FolderFarm()
+    host = Host(tmp_path / "data-folders-cold")
+    host.install()
+    host.write_base(AGENT, {"server_url": farm.server.url + "/base", "api_key": KEY})
+    try:
+        assert host.load()
+        host.page_message({"op": "ready"})
+        assert adapter().RUNTIME.fleet.send_context() is None  # nothing has read the capabilities yet
+        host.page_message({"op": "folders"})
+        assert wait_for(lambda: posts(host, "folders"))
+        answer = posts(host, "folders")[-1]
+        assert answer["supported"] is True and answer["connected"] is True and answer["server_id"] == "server-1"
+        assert answer["rows"] == [{"id": 3, "path": "Clients"}, {"id": 4, "path": "Clients / Acme"}]
+    finally:
+        host.close()
+        farm.server.close()
+
+
+def test_a_server_that_cannot_be_reached_gives_the_page_no_folders(host, farm, monkeypatch):
+    """No capabilities learnt yet and the server does not answer: the page hears there is no connection (and asks
+    again with the next fleet message), never an empty list it would save."""
+    assert host.load()
+    host.page_message({"op": "ready"})
+
+    def unreachable():
+        from orca_bamdude.api import TransportError
+
+        raise TransportError("unreachable")
+
+    monkeypatch.setattr(adapter().RUNTIME.fleet.connection()[0], "capabilities", unreachable)
+    host.page_message({"op": "folders"})
+    assert wait_for(lambda: posts(host, "folders"))
+    answer = posts(host, "folders")[-1]
+    assert (answer["supported"], answer["connected"], answer["rows"]) == (False, False, [])
+
+
+# -- deleting files of the export folder ---------------------------------------------------------------------------
+
+
+def _listed(host):
+    host.page_message({"op": "exports"})
+    assert wait_for(lambda: posts(host, "exports"))
+    return {row["relative"]: row["token"] for row in posts(host, "exports")[-1]["rows"]}
+
+
+def test_the_export_folder_is_listed_right_after_orcaslicer_starts(host, farm):
+    # No printer chosen and live monitoring off: the folder is the settings', not the fleet's.
+    assert host.load()
+    host.page_message({"op": "ready"})
+    assert "bracket.gcode.3mf" in _listed(host)
+
+
+def test_a_listed_file_is_deleted_and_the_folder_read_again(host, farm, tmp_path):
+    connected(host)
+    token = _listed(host)["bracket.gcode.3mf"]
+    host.page_message({"op": "export_delete", "tokens": [token]})
+    assert wait_for(lambda: posts(host, "export_deleted"))
+    assert posts(host, "export_deleted")[-1] == {"kind": "export_deleted", "deleted": 1, "skipped": 0, "refused": None}
+    assert not (tmp_path / "exports" / "bracket.gcode.3mf").exists()
+    assert wait_for(lambda: len(posts(host, "exports")) == 2 and posts(host, "exports")[-1]["rows"] == [])
+
+
+def test_clearing_stops_at_the_first_file_orcaslicer_does_not_allow(host, farm, tmp_path, monkeypatch):
+    exports_dir = tmp_path / "exports"
+    (exports_dir / "a.3mf").write_bytes(b"PK one")
+    connected(host)
+    listed = _listed(host)
+    removed = []
+
+    def asked(path):  # OrcaSlicer's question answered No for the first file
+        if path.endswith("a.3mf"):
+            raise PermissionError("audit permission required")
+        removed.append(path)
+
+    monkeypatch.setattr(sys.modules["orca_bamdude.exports"].os, "remove", asked)
+    host.page_message({"op": "export_delete", "tokens": [listed["a.3mf"], listed["bracket.gcode.3mf"]]})
+    assert wait_for(lambda: posts(host, "export_deleted"))
+    assert posts(host, "export_deleted")[-1] == {
+        "kind": "export_deleted",
+        "deleted": 0,
+        "skipped": 0,
+        "refused": "a.3mf",
+    }
+    assert removed == []
+
+
+def test_a_file_changed_since_the_list_is_skipped_not_deleted(host, farm, tmp_path):
+    exports_dir = tmp_path / "exports"
+    (exports_dir / "a.3mf").write_bytes(b"PK one")
+    connected(host)
+    listed = _listed(host)
+    (exports_dir / "a.3mf").write_bytes(b"PK one, sliced again")
+    host.page_message({"op": "export_delete", "tokens": [listed["a.3mf"], listed["bracket.gcode.3mf"]]})
+    assert wait_for(lambda: posts(host, "export_deleted"))
+    assert posts(host, "export_deleted")[-1] == {"kind": "export_deleted", "deleted": 1, "skipped": 1, "refused": None}
+    assert (exports_dir / "a.3mf").exists() and not (exports_dir / "bracket.gcode.3mf").exists()
+
+
+def test_a_delete_names_no_path_the_page_could_send(host, farm, tmp_path):
+    connected(host)
+    _listed(host)
+    target = str(tmp_path / "exports" / "bracket.gcode.3mf")
+    host.page_message({"op": "export_delete", "tokens": [target, "bracket.gcode.3mf"]})
+    assert wait_for(lambda: posts(host, "export_deleted"))
+    assert posts(host, "export_deleted")[-1]["deleted"] == 0
+    assert (tmp_path / "exports" / "bracket.gcode.3mf").exists()

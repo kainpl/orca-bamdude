@@ -49,13 +49,23 @@ if (input.mode === 'config') {
     } else if (step.tick) {  // the person ticks or clears a checkbox
       element(step.tick).checked = step.value;
       if (element(step.tick).onchange) element(step.tick).onchange();
+    } else if (step.press) {  // the person presses a button with no id of its own, by its label, inside a block
+      const found = [];
+      const walk = e => {  // what is hidden cannot be pressed
+        if (e.hidden) return;
+        if (e.onclick && e.textContent === step.press.text) found.push(e);
+        e.children.forEach(walk);
+      };
+      walk(element(step.press.in));
+      found[step.press.nth || 0].onclick();
     }
   }
   const texts = e => [e.textContent, ...e.children.flatMap(texts)].filter(Boolean);
+  const shown = e => e.hidden ? [] : [e.textContent, ...e.children.flatMap(shown)].filter(Boolean);
   const read = {};
   for (const id of input.read) {
     const e = element(id);
-    read[id] = {texts: texts(e), values: e.children.map(c => c.value), hidden: e.hidden, open: !!e.open,
+    read[id] = {texts: texts(e), shown: shown(e), values: e.children.map(c => c.value), hidden: e.hidden, open: !!e.open,
       placeholder: e.placeholder || '', value: e.value, checked: !!e.checked};
   }
   process.stdout.write(JSON.stringify({read, outbound}));

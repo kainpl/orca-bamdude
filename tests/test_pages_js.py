@@ -327,3 +327,86 @@ def test_without_a_folder_list_save_leaves_the_folders_alone():
     steps = [{"message": _state()}, {"message": _folders(supported=False)}, {"click": "save"}]
     edit = _saved_edit(_page(steps, [])["outbound"])
     assert "library_folder" not in edit and edit["send_direct"] is False
+
+
+# -- deleting files of the export folder ---------------------------------------------------------------------------
+
+FILES = [
+    {"token": "tok-a", "relative": "a.3mf", "size": 2048, "modified": 0},
+    {"token": "tok-b", "relative": "b.3mf", "size": 4096, "modified": 0},
+]
+
+
+def _exports(rows=FILES):
+    return {"kind": "exports", "rows": rows}
+
+
+def _deletes(outbound):
+    return [m for m in outbound if m.get("op") == "export_delete"]
+
+
+def test_a_file_is_deleted_only_after_the_second_click():
+    asked = _page([{"message": _exports()}, {"press": {"in": "files", "text": _say("tab.delete"), "nth": 1}}], [])
+    assert _deletes(asked["outbound"]) == []  # the first click only asks
+    steps = [
+        {"message": _exports()},
+        {"press": {"in": "files", "text": _say("tab.delete"), "nth": 1}},
+        {"press": {"in": "files", "text": _say("tab.delete_yes")}},
+    ]
+    assert _deletes(_page(steps, [])["outbound"]) == [{"op": "export_delete", "tokens": ["tok-b"]}]
+
+
+def test_no_puts_the_delete_button_back_and_deletes_nothing():
+    steps = [
+        {"message": _exports()},
+        {"press": {"in": "files", "text": _say("tab.delete")}},
+        {"press": {"in": "files", "text": _say("tab.delete_no")}},
+    ]
+    result = _page(steps, ["files"])
+    assert _deletes(result["outbound"]) == []
+    shown = result["read"]["files"]["shown"]
+    assert shown.count(_say("tab.delete")) == 2 and _say("tab.delete_yes") not in shown
+
+
+def test_clearing_asks_once_with_the_count_then_deletes_every_listed_file():
+    asked = _page([{"message": _exports()}, {"click": "clear-files"}], ["clear-ask", "clear-q"])
+    assert asked["read"]["clear-ask"]["hidden"] is False
+    assert asked["read"]["clear-q"]["texts"] == [_say("tab.clear_confirm").replace("{count}", "2")]
+    assert _deletes(asked["outbound"]) == []
+    done = _page([{"message": _exports()}, {"click": "clear-files"}, {"click": "clear-yes"}], ["clear-ask"])
+    assert _deletes(done["outbound"]) == [{"op": "export_delete", "tokens": ["tok-a", "tok-b"]}]
+    assert done["read"]["clear-ask"]["hidden"] is True
+
+
+def test_clearing_is_offered_with_its_hint_only_when_there_are_files():
+    shown = _page([{"message": _exports()}], ["clear-files", "delete-hint"])["read"]
+    assert shown["clear-files"]["hidden"] is False and shown["delete-hint"]["hidden"] is False
+    assert shown["delete-hint"]["texts"] == [_say("tab.delete_hint")]
+    empty = _page([{"message": _exports([])}], ["clear-files", "delete-hint"])["read"]
+    assert empty["clear-files"]["hidden"] is True and empty["delete-hint"]["hidden"] is True
+
+
+@pytest.mark.parametrize(
+    "answer, lines",
+    [
+        ({"deleted": 2, "skipped": 0, "refused": None}, [("tab.deleted", {"count": "2"})]),
+        (
+            {"deleted": 1, "skipped": 1, "refused": None},
+            [("tab.deleted", {"count": "1"}), ("tab.delete_skipped", {"count": "1"})],
+        ),
+        (
+            {"deleted": 0, "skipped": 0, "refused": "a.3mf"},
+            [("tab.deleted", {"count": "0"}), ("tab.delete_refused", {"file": "a.3mf"})],
+        ),
+    ],
+)
+def test_the_outcome_of_a_delete_is_told(answer, lines):
+    read = _page([{"message": _exports()}, {"message": {"kind": "export_deleted", **answer}}], ["files-note"])["read"]
+    expected = []
+    for key, values in lines:
+        sentence = _say(key)
+        for name, value in values.items():
+            sentence = sentence.replace("{" + name + "}", value)
+        expected.append(sentence)
+    assert read["files-note"]["hidden"] is False
+    assert read["files-note"]["texts"] == [" ".join(expected)]

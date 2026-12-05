@@ -8,6 +8,12 @@
   yours, a read-only share -- the file goes into the library's root and the notification says so; a file that
   was already in the library stays where it was, and the notification names that folder. It needs a BamDude
   server that files connector uploads into folders; with an older one the tab says files go to the root.
+- **Delete files from the export folder.** The tab's export folder has **Delete** beside each file and **Clear
+  the folder** for all of them, each asked once on the tab. Only the listed `.3mf` files are deleted, never
+  other files or folders, and a file changed since the list was read is left alone. OrcaSlicer asks before
+  each delete, unless the plugin has Full access in its plugin settings; a No stops the rest.
+- The export folder's files are listed right after OrcaSlicer starts. Until the farm had been read once --
+  a printer chosen, live monitoring or Refresh -- the first **List the files** came back empty.
 - **Send without the window.** A switch on the tab makes OrcaSlicer's Send and Send all put the file in the
   library folder at once, without the plugin's window. Print still opens the window, to choose the queue.
 - **The API key is a field you can see.** The tab hid the key behind a list whose first choice was "Keep the saved

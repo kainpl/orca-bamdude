@@ -337,11 +337,12 @@ def send_job(kind: str, params, update_fn, cancel_fn) -> int:
 
 def list_exports() -> list:
     """The export folder's plates with their one-time tokens (spec r2 §8.4). It reads the folder: a plugin thread's
-    call, never the UI thread's."""
-    context = RUNTIME.fleet.send_context()
-    if context is None:
+    call, never the UI thread's. The folder is the settings', so it is listed before any read has learnt the server's
+    capabilities."""
+    connection = RUNTIME.fleet.connection()
+    if connection is None:
         return []
-    snapshot = context[2]
+    snapshot = connection[1]
     root = snapshot.base.export_dir
     return RUNTIME.exports.list(root, generation=snapshot.generation) if root else []
 
@@ -696,20 +697,49 @@ class BamDudePage(orca.pages.PagesPluginCapabilityBase):
 
         _background("exports", run)
 
+    def _export_delete(self, data):
+        """Deletes listed export-folder files by their tokens -- never a path the page names. On the UI thread on
+        purpose: OrcaSlicer asks before each delete outside its own folders, a question it can put only from there
+        (off it the delete is just refused), and an answer it never remembers. A No stops the rest; a file changed or
+        gone since the list is skipped. The folder is read again after."""
+        tokens = data.get("tokens") if isinstance(data.get("tokens"), list) else []
+        tokens = [token for token in tokens if isinstance(token, str)][: exports.MAX_FILES]
+        connection = RUNTIME.fleet.connection()
+        deleted, skipped, refused = 0, 0, None
+        if connection is not None:
+            snapshot = connection[1]
+            root = snapshot.base.export_dir or ""
+            for token in tokens:
+                try:
+                    RUNTIME.exports.remove(token, root, snapshot.generation)
+                except exports.ExportError as exc:
+                    if exc.code != "delete_refused":
+                        skipped += 1
+                        continue
+                    refused = exc.relative or ""
+                    break
+                deleted += 1
+        self._post("export_deleted", deleted=deleted, skipped=skipped, refused=refused)
+        self._exports(None)
+
     def _folders(self, data=None):
         """The library folders of the connected server, for the tab's default folder (a plugin thread reads them). No
-        connection, an older server or a failed read is no list: the page then leaves the saved folders alone."""
-        context = RUNTIME.fleet.send_context()
-        if context is None:
+        connection, an older server or a failed read is no list: the page then leaves the saved folders alone. Right
+        after OrcaSlicer starts nothing has read the server's capabilities yet (no printer chosen, live monitoring
+        off), so they are read here."""
+        context, connection = RUNTIME.fleet.send_context(), RUNTIME.fleet.connection()
+        client = context[0] if context is not None else (connection[0] if connection is not None else None)
+        known = context[1] if context is not None else None
+        if client is None:
             self._post("folders", supported=False, connected=False, server_id=None, rows=[])
-            return
-        client, capabilities, _snapshot = context
-        if not capabilities.allows("library_folders"):
-            self._post("folders", supported=False, connected=True, server_id=capabilities.server_id, rows=[])
             return
 
         def run():
             try:
+                capabilities = known if known is not None else client.capabilities()
+                if not capabilities.allows("library_folders"):
+                    self._post("folders", supported=False, connected=True, server_id=capabilities.server_id, rows=[])
+                    return
                 pairs = _folder_pairs(client.folders())
             except (HttpError, TransportError) as exc:
                 self._post("error", op="folders", code=exc.code if isinstance(exc, HttpError) else exc.kind)
@@ -821,6 +851,7 @@ class BamDudePage(orca.pages.PagesPluginCapabilityBase):
         "history": _history,
         "history_action": _history_action,
         "exports": _exports,
+        "export_delete": _export_delete,
         "folders": _folders,
         "send": _send,
         "snapshot": _snapshot,

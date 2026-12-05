@@ -139,3 +139,41 @@ def test_a_folder_swapped_for_a_junction_outside_after_the_listing_is_refused(tm
     with pytest.raises(ExportError) as refused:
         exports.resolve(item.token, str(root), generation=1)
     assert refused.value.code == "outside_root"
+
+
+def test_a_token_deletes_only_the_file_it_was_issued_for(tmp_path):
+    root = _tree(tmp_path)
+    exports = Exports()
+    listed = {item.relative: item.token for item in exports.list(str(root), generation=1)}
+    assert exports.remove(listed["a.3mf"], str(root), 1) == "a.3mf"
+    assert not (root / "a.3mf").exists()
+    assert (root / "jobs" / "b.gcode.3mf").exists() and (root / "notes.txt").exists()
+    with pytest.raises(ExportError) as spent:
+        exports.remove(listed["a.3mf"], str(root), 1)
+    assert spent.value.code == "token_used"
+
+
+def test_a_file_changed_after_the_listing_is_not_deleted(tmp_path):
+    root = _tree(tmp_path)
+    exports = Exports()
+    (item,) = [i for i in exports.list(str(root), generation=1) if i.relative == "a.3mf"]
+    (root / "a.3mf").write_bytes(b"PK a newer slice of it")
+    with pytest.raises(ExportError) as changed:
+        exports.remove(item.token, str(root), 1)
+    assert changed.value.code == "changed" and (root / "a.3mf").exists()
+
+
+def test_a_refused_delete_reaches_the_caller_and_leaves_the_file(tmp_path, monkeypatch):
+    # OrcaSlicer's own question answered No: its audit hook raises PermissionError from os.remove.
+    root = _tree(tmp_path)
+    exports = Exports()
+    (item,) = [i for i in exports.list(str(root), generation=1) if i.relative == "a.3mf"]
+
+    def refused(path):
+        raise PermissionError("audit permission required")
+
+    monkeypatch.setattr(os, "remove", refused)
+    with pytest.raises(ExportError) as refusal:
+        exports.remove(item.token, str(root), 1)
+    assert (refusal.value.code, refusal.value.relative) == ("delete_refused", "a.3mf")
+    assert (root / "a.3mf").exists()

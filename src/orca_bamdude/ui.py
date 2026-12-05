@@ -114,6 +114,15 @@ KEYS = (
     "tab.autoqueue",
     "tab.autoqueue_model",
     "tab.send",
+    "tab.delete",
+    "tab.delete_yes",
+    "tab.delete_no",
+    "tab.delete_hint",
+    "tab.clear_files",
+    "tab.clear_confirm",
+    "tab.deleted",
+    "tab.delete_skipped",
+    "tab.delete_refused",
     "tab.history",
     "tab.reload_history",
     "tab.no_history",
@@ -190,15 +199,18 @@ details{margin:10px 0 6px} summary{cursor:pointer;color:var(--muted)} p.hint{mar
 <p id="live-expired" class="warn" hidden></p>
 <table><thead><tr id="fleet-head"></tr></thead><tbody id="fleet"></tbody></table><img id="shot" class="shot" hidden alt="">
 </section>
-<section><h2 id="h-exports"></h2><button id="list-files"></button>
+<section><h2 id="h-exports"></h2><div class="row"><button id="list-files"></button><button id="clear-files" hidden></button>
+<span id="clear-ask" hidden><span id="clear-q"></span> <button id="clear-yes"></button><button id="clear-no"></button></span></div>
+<p id="delete-hint" class="muted hint" hidden></p>
 <div class="row"><span id="l-send-to"></span><select id="target"></select><input id="aq-model" type="text" hidden></div>
+<p id="files-note" class="muted" hidden></p>
 <table><tbody id="files"></tbody></table></section>
 <section><h2 id="h-history"></h2><button id="reload-history"></button><table><tbody id="history"></tbody></table></section>
 <button id="open-bamdude"></button>
 <script>
 "use strict";
 var T = /*T*/, RIGHTS = /*RIGHTS*/;
-var state = {settings: null, headers: [], printers: [], keyRemove: false, folders: null};
+var state = {settings: null, headers: [], printers: [], keyRemove: false, folders: null, files: []};
 function t(key) { return Object.prototype.hasOwnProperty.call(T, key) ? T[key] : key; }
 function send(message) { if (window.orca && window.orca.postMessage) { window.orca.postMessage(message); } }
 function el(id) { return document.getElementById(id); }
@@ -218,6 +230,8 @@ function labels() {
   text("h-check", t("tab.check")); text("check", t("tab.check")); text("h-fleet", t("tab.fleet"));
   text("l-live", t("tab.live")); text("refresh", t("tab.refresh")); text("h-exports", t("tab.exports"));
   text("list-files", t("tab.list_files")); text("l-send-to", t("tab.send_to")); text("h-history", t("tab.history"));
+  text("clear-files", t("tab.clear_files")); text("clear-yes", t("tab.delete_yes")); text("clear-no", t("tab.delete_no"));
+  text("delete-hint", t("tab.delete_hint"));
   text("reload-history", t("tab.reload_history")); text("open-bamdude", t("tab.open_bamdude")); text("ask-again", t("tab.ask_again"));
   var head = el("fleet-head");
   ["name", "model", "state", "progress", "remaining"].forEach(function (c) { head.appendChild(node("th", t("tab.col_" + c))); });
@@ -371,8 +385,12 @@ function showFleet(view) {
   drawTargets(view.rows);
 }
 
+// Deleting asks here first (OrcaSlicer asks again for each file, unless the plugin has Full access there); the page
+// names files only by the tokens of this list, never by a path.
 function showFiles(rows) {
   var body = el("files"); clear(body);
+  state.files = rows;
+  el("clear-files").hidden = !rows.length; el("delete-hint").hidden = !rows.length; el("clear-ask").hidden = true;
   if (!rows.length) { var tr = node("tr"); tr.appendChild(node("td", t("tab.no_files"), "muted")); body.appendChild(tr); return; }
   rows.forEach(function (r) {
     var tr = node("tr"); tr.appendChild(node("td", r.relative)); tr.appendChild(node("td", Math.round(r.size / 1024) + " KB", "muted"));
@@ -383,8 +401,20 @@ function showFiles(rows) {
       else { target = {kind: "printer", printer_id: parseInt(v.split(":")[1], 10)}; }
       send({op: "send", token: r.token, target: target});
     }));
+    var ask = node("span"), del = button(t("tab.delete"), function () { del.hidden = true; ask.hidden = false; });
+    ask.hidden = true;
+    ask.appendChild(button(t("tab.delete_yes"), function () { send({op: "export_delete", tokens: [r.token]}); }));
+    ask.appendChild(button(t("tab.delete_no"), function () { ask.hidden = true; del.hidden = false; }));
+    cell.appendChild(del); cell.appendChild(ask);
     tr.appendChild(cell); body.appendChild(tr);
   });
+}
+
+function showDeleted(m) {
+  var parts = [t("tab.deleted").replace("{count}", String(m.deleted || 0))];
+  if (m.skipped) { parts.push(t("tab.delete_skipped").replace("{count}", String(m.skipped))); }
+  if (m.refused !== null && m.refused !== undefined) { parts.push(t("tab.delete_refused").replace("{file}", m.refused)); }
+  text("files-note", parts.join(" ")); el("files-note").hidden = false;
 }
 
 function showHistory(rows, writable, paused, connected) {
@@ -428,6 +458,7 @@ function receive(m) {
   else if (m.kind === "folders") { state.folders = m; drawFolders(); }
   else if (m.kind === "test") { showSteps(m.steps); }
   else if (m.kind === "exports") { showFiles(m.rows); }
+  else if (m.kind === "export_deleted") { showDeleted(m); }
   else if (m.kind === "history") { showHistory(m.rows, m.writable, m.paused, m.connected); }
   else if (m.kind === "snapshot") { var img = el("shot"); img.src = m.data_url; img.hidden = false; }
   else if (m.kind === "notice") { el("notices").appendChild(node("p", t("tab.notice." + m.code), "warn")); }
@@ -444,6 +475,15 @@ el("live").onchange = function () { send({op: "live", on: el("live").checked}); 
 el("refresh").onclick = function () { send({op: "refresh"}); };
 // The printers of "Send to" come with a farm view; with none read yet, listing the files reads one (H7 B6).
 el("list-files").onclick = function () { send({op: "exports"}); if (!state.printers.length) { send({op: "refresh"}); } };
+el("clear-files").onclick = function () {
+  text("clear-q", t("tab.clear_confirm").replace("{count}", String(state.files.length)));
+  el("clear-files").hidden = true; el("clear-ask").hidden = false;
+};
+el("clear-yes").onclick = function () {
+  el("clear-ask").hidden = true;
+  send({op: "export_delete", tokens: state.files.map(function (r) { return r.token; })});
+};
+el("clear-no").onclick = function () { el("clear-ask").hidden = true; el("clear-files").hidden = false; };
 el("target").onchange = function () { el("aq-model").hidden = el("target").value !== "auto"; };
 el("reload-history").onclick = function () { send({op: "history"}); };
 el("open-bamdude").onclick = function () { send({op: "open_bamdude"}); };
