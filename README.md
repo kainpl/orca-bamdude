@@ -10,15 +10,15 @@ its HTTP API.
 **The full guide — installing, creating the API key, connecting and everyday use — is on the documentation site:
 [docs.bamdude.top/addons/orca-bamdude](https://docs.bamdude.top/addons/orca-bamdude/).**
 
-> **Status: not released yet.** The plugin is written and tested against a model of OrcaSlicer 2.5.0-rc; the
-> acceptance run in the real OrcaSlicer is still to come. It needs a BamDude version with the slicer connector, which
-> is not released yet either.
+> **Status: beta.** Its releases are pre-releases. It is used in OrcaSlicer on Windows 11; on Linux and macOS only
+> its tests have run.
 
 ## What it does
 
 - **Your farm's printers in OrcaSlicer's device list.** With the BamDude printer agent chosen, the printers your key
   may see appear under their BamDude names, with their state, temperatures, progress, AMS and camera on the Device
-  tab.
+  tab. A printer with two extruders (H2D, X2D, H2C) shows both, with each AMS on the side it feeds, so OrcaSlicer
+  also matches filament to the AMS on the left extruder.
 - **Print and Send go to the farm.** OrcaSlicer's own Print and Send buttons open a window over the plugin's copy of
   the sliced file: print as soon as the queue allows, queue it and start it by hand, or only put the file in BamDude's
   library, and in which library folder; how many copies; filament chosen by BamDude, from the external spool, or
@@ -41,7 +41,8 @@ in BamDude's web interface.
   enabled. On an older 2.5 build, or one whose version cannot be read, the plugin still monitors and shows the
   camera but does not send, and the tab says why. Earlier OrcaSlicer releases have no plugins at all; use the Virtual Printer there.
   The plugin has been tried in OrcaSlicer on Windows 11; on Linux and macOS only its tests have run, not OrcaSlicer.
-- **A BamDude server with the slicer connector** (`/api/v1/connector/`) — the first BamDude release that has it.
+- **A BamDude server with the slicer connector** (`/api/v1/connector/`), which is on by default. A server that
+  cannot file the plugin's uploads into library folders puts them in the library's root, and the tab says so.
 - **A BamDude API key** for the plugin. What the plugin can do follows the key's rights: `printers:read` for the
   device list, `camera:view` for the camera, `library:upload` + `library:read_all` to put files in the library,
   `queue:create` + `library:read_all` to queue them. The tab's connection check names any right that is missing. A
@@ -128,9 +129,11 @@ printer. It never holds the server's address, the API key, an access code or a p
 - **A printer BamDude cannot reach** (switched off, say). OrcaSlicer's Print waits for the printer's firmware version,
   which the plugin passes on only when BamDude has read it from the printer; without it, Print's Send button stays
   grey after "Synchronizing device information timed out". Use Send: after the same wait of about half a minute it
-  opens the plugin's window, where the plate can still go to the queue.
-- **The AMS slots you chose in OrcaSlicer** can be kept for a single plate when the printer's current state still
-  shows them; otherwise the window says so and BamDude chooses.
+  opens the plugin's window, where the plate can still go to the queue. With **Send puts the file in the library
+  without the window** ticked, Send puts the file in the library instead; untick it to queue the plate this way.
+- **The slots you chose in OrcaSlicer** — AMS slots or an external spool, on a printer with two extruders the left
+  or the right one — can be kept for a single plate when the printer's current state still shows them; otherwise
+  the window says so and BamDude chooses.
 - **Cancel** in OrcaSlicer's dialog returns at once; if the farm already had the request, the plugin asks it to stop
   what has not started. Cancel in the plugin's window sends nothing; OrcaSlicer's dialog then shows its general
   "Failed to send the print job", and the plugin's notification says the send was cancelled.
