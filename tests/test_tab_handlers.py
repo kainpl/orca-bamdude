@@ -98,6 +98,40 @@ def test_live_monitoring_switched_on_is_on_again_at_the_next_start(tmp_path):
         farm.server.close()
 
 
+def test_the_send_switch_and_the_folder_are_saved_the_moment_they_change_and_alone(host, farm):
+    # The owner ticked "Send without the window", did not press Save, and Send opened the window (2026-12-05).
+    connected(host)
+    host.page_message({"op": "preference", "send_direct": True})
+    assert wait_for(lambda: posts(host, "preference"))
+    assert posts(host, "preference")[-1] == {"kind": "preference", "saved": True, "send_direct": True,
+                                             "library_folders": {}}  # fmt: skip
+    stored = host.read_base(AGENT)
+    assert stored["send_direct"] is True and stored["api_key"] == KEY  # the rest of the base is kept
+    assert adapter().RUNTIME.snapshot.base.send_direct is True  # the next send reads it
+    host.page_message({"op": "preference", "library_folder": {"server_id": "server-1", "folder_id": 4}})
+    assert wait_for(lambda: posts(host, "preference")[-1]["library_folders"] == {"server-1": 4})
+    assert host.read_base(AGENT)["library_folders"] == {"server-1": 4} and host.read_base(AGENT)["send_direct"]
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        {"op": "preference"},
+        {"op": "preference", "send_direct": "yes"},
+        {"op": "preference", "send_direct": True, "library_folder": {"server_id": "server-1", "folder_id": 4}},
+        {"op": "preference", "api_key": {"action": "clear"}},
+    ],
+)
+def test_a_preference_change_the_tab_could_not_have_made_is_refused_and_nothing_is_saved(host, farm, message):
+    connected(host)
+    before = host.read_base(AGENT)
+    host.page_message(message)
+    assert wait_for(lambda: posts(host, "preference"))
+    assert posts(host, "preference")[-1]["saved"] is False
+    assert posts(host, "error")[-1]["op"] == "preference"
+    assert host.read_base(AGENT) == before
+
+
 def test_refresh_reads_the_fleet_once(host, farm):
     connected(host)
     host.page_message({"op": "refresh"})

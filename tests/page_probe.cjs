@@ -46,6 +46,7 @@ if (input.mode === 'config') {
     else if (step.set) {  // the person types into a field
       element(step.set).value = step.value;
       if (element(step.set).oninput) element(step.set).oninput();
+      if (element(step.set).onchange) element(step.set).onchange();
     } else if (step.tick) {  // the person ticks or clears a checkbox
       element(step.tick).checked = step.value;
       if (element(step.tick).onchange) element(step.tick).onchange();

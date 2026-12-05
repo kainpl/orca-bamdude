@@ -300,17 +300,22 @@ def test_the_send_switch_shows_what_is_saved():
     assert _page([{"message": _state()}], ["send-direct"])["read"]["send-direct"]["checked"] is False
 
 
-def test_save_sends_the_switch_and_this_servers_folder():
+def _preferences(outbound):
+    return [{k: v for k, v in m.items() if k != "op"} for m in outbound if m.get("op") == "preference"]
+
+
+def test_the_switch_and_this_servers_folder_are_saved_the_moment_they_change():
+    # The owner ticked the switch, did not press Save, and the window opened anyway (2026-12-05).
     steps = [
         {"message": _state(library_folders={"srv-1": 4})},
         {"message": _folders()},
         {"set": "library-folder", "value": "3"},
         {"tick": "send-direct", "value": True},
-        {"click": "save"},
     ]
-    edit = _saved_edit(_page(steps, [])["outbound"])
-    assert edit["send_direct"] is True
-    assert edit["library_folder"] == {"server_id": "srv-1", "folder_id": 3}
+    assert _preferences(_page(steps, [])["outbound"]) == [
+        {"library_folder": {"server_id": "srv-1", "folder_id": 3}},
+        {"send_direct": True},
+    ]
 
 
 def test_the_root_is_saved_as_no_folder():
@@ -318,15 +323,36 @@ def test_the_root_is_saved_as_no_folder():
         {"message": _state(library_folders={"srv-1": 4})},
         {"message": _folders()},
         {"set": "library-folder", "value": ""},
-        {"click": "save"},
     ]
-    assert _saved_edit(_page(steps, [])["outbound"])["library_folder"] == {"server_id": "srv-1", "folder_id": None}
+    assert _preferences(_page(steps, [])["outbound"]) == [{"library_folder": {"server_id": "srv-1", "folder_id": None}}]
 
 
-def test_without_a_folder_list_save_leaves_the_folders_alone():
-    steps = [{"message": _state()}, {"message": _folders(supported=False)}, {"click": "save"}]
+def test_save_carries_the_connection_fields_only():
+    steps = [{"message": _state()}, {"message": _folders()}, {"tick": "send-direct", "value": True}, {"click": "save"}]
     edit = _saved_edit(_page(steps, [])["outbound"])
-    assert "library_folder" not in edit and edit["send_direct"] is False
+    assert "library_folder" not in edit and "send_direct" not in edit
+
+
+def test_a_saved_preference_is_said_and_a_refused_one_goes_back_to_what_is_stored():
+    saved = [
+        {"message": _state()},
+        {"tick": "send-direct", "value": True},
+        {"message": {"kind": "preference", "saved": True, "send_direct": True, "library_folders": {}}},
+    ]
+    read = _page(saved, ["send-direct", "preference-note"])["read"]
+    assert read["send-direct"]["checked"] is True
+    assert read["preference-note"]["hidden"] is False and read["preference-note"]["texts"] == [
+        _say("tab.preference_saved")
+    ]
+    refused = [
+        {"message": _state(library_folders={"srv-1": 4})},
+        {"message": _folders()},
+        {"set": "library-folder", "value": "3"},
+        {"message": {"kind": "preference", "saved": False, "send_direct": False, "library_folders": {"srv-1": 4}}},
+    ]
+    read = _page(refused, ["library-folder", "preference-note"])["read"]
+    assert read["library-folder"]["value"] == "4"
+    assert read["preference-note"]["texts"] == [_say("tab.preference_failed")]
 
 
 # -- deleting files of the export folder ---------------------------------------------------------------------------

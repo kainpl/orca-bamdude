@@ -833,11 +833,34 @@ class BamDudePage(orca.pages.PagesPluginCapabilityBase):
         refresh_settings()
         self._ask_again(saved=True, targets=sorted(user_targets(base, effective(base, None))))
 
+    def _preference(self, data) -> None:
+        """The send switch and this server's library folder take effect when changed (owner, 2026-12-05): saved at
+        once and alone, with the stored base -- no connection field changes, so nothing is asked again and no
+        unsaved edit of the form is touched. The page hears the saved values back, or why not."""
+        edit = {k: data[k] for k in ("send_direct", "library_folder") if isinstance(data, dict) and k in data}
+        agent = _capabilities.get("agent")
+        try:
+            if len(edit) != 1:
+                raise ConfigError("edit_field")
+            stored = read_base(INSTALL) or {}
+            new = apply_edit(stored if isinstance(stored, dict) else {}, edit)
+        except ConfigError as exc:
+            self._post("error", op="preference", code=exc.code)
+            self._post("preference", saved=False, **_preferences(read_base(INSTALL)))
+            return
+        if agent is None or not agent.save_config(json.dumps(new)):
+            self._post("error", op="preference", code="save_failed")
+            self._post("preference", saved=False, **_preferences(read_base(INSTALL)))
+            return
+        refresh_settings()
+        self._post("preference", saved=True, **_preferences(new))
+
     _HANDLERS = {
         "state": _state,
         "ready": _ready,
         "ask_again": lambda self, _data: self._ask_again(saved=False),
         "save_settings": lambda self, data: self._save_settings(data.get("edit")),
+        "preference": _preference,
         "live": _live,
         "visibility": _visibility,
         "refresh": _refresh,
@@ -852,6 +875,12 @@ class BamDudePage(orca.pages.PagesPluginCapabilityBase):
         "open_bamdude": _open_bamdude,
         "track_again": lambda self, _data: (RUNTIME.track_again(), self._history()),
     }
+
+
+def _preferences(stored) -> dict:
+    """The send switch and the folder map as the stored base holds them, for the page."""
+    base = parse_base(stored if isinstance(stored, dict) else {})
+    return {"send_direct": base.send_direct, "library_folders": dict(base.library_folders)}
 
 
 def _device(printer_id):

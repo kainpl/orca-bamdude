@@ -280,6 +280,8 @@
     "folder_unsupported": "This BamDude puts files from the plugin in the library's root.",
     "folder_offline": "Connect to BamDude to choose a folder.",
     "send_direct": "Send puts the file in the library without the window",
+    "preference_saved": "Saved. It applies to the next send.",
+    "preference_failed": "Not saved; the previous choice stays.",
     "send_direct_hint": "OrcaSlicer's Send and Send all put the file in this library folder without opening the plugin's window. Print always opens it, to choose the queue."
   },
   "config": {

@@ -1,8 +1,9 @@
 """The window in which the person chooses what a send does (spec r2 §6.3), and how its answer is waited for (§4.3).
 
-It shows the plugin's staged copy -- its name, size and hash -- with its plates, the target, the action, copies,
-filament and, on a server that files into folders, the library folder, and the options Orca's dialog chose. A Print offers the queue first; a Send and the tab offer the library
-first, and their plates start unticked, so a queue job is always an explicit choice.
+It shows the plugin's staged copy -- its name, size and hash -- with the target, the action, on a server that files
+into folders the library folder, then the plates, copies, filament and the options Orca's dialog chose. A Print
+offers the queue first; a Send and the tab offer the library first, and their plates start unticked, so a queue job
+is always an explicit choice.
 
 The window is OrcaSlicer's (``orca.host.ui.create_window``, modal): created by ``CallAfter`` and returned at once,
 its callbacks run on the UI thread with no audit context (rc ``WebDialog.cpp``, ``PluginHostUi.cpp``). So they only
@@ -105,51 +106,64 @@ def _size(size: int) -> str:
 def render(offer: Offer, say, *, target_name: str, folders=None, default_folder: int | None = None) -> str:
     """The window's page. Every text is escaped; nothing the file or the server says becomes markup.
     ``folders`` are the library folders on offer (``(id, path)``; ``None``: the server files into none), with
-    ``default_folder`` chosen -- the root when it is not among them."""
+    ``default_folder`` chosen -- the root when it is not among them.
+
+    The file and its target come first, then what BamDude does and the library folder (every send files the copy
+    there); plates, copies and filament matter only to a queue job, so they are dimmed while "only the library" is
+    chosen. OrcaSlicer adds its own element styles after the page's (rc ``WebViewHostDialog``
+    ``element_defaults_user_script``), so every rule here is scoped to ``#bd`` and takes its colours from the
+    host's theme variables."""
     e = html.escape
     request = offer.request
     actions = _FIRST.get(request.kind, _OTHERS)
+    meta = (
+        f"{e(_size(offer.staged.size))} · {e(say('window.target'))} <strong>{e(target_name)}</strong>"
+        f'<span class="hash">{e(say("window.hash"))} <code>{e(offer.staged.sha256[:12])}</code></span>'
+    )
     rows = [
-        f"<h1>{e(say('window.heading'))}</h1>",
-        f"<p><span class=k>{e(say('window.file'))}</span> {e(request.name)}</p>",
-        f"<p><span class=k>{e(say('window.size'))}</span> {e(_size(offer.staged.size))} · "
-        f"<span class=k>{e(say('window.hash'))}</span> <code>{e(offer.staged.sha256[:12])}</code></p>",
-        f"<p><span class=k>{e(say('window.target'))}</span> {e(target_name)}</p>",
-        f"<fieldset><legend>{e(say('window.plates'))}</legend>",
+        f'<div class="file"><div class="badge">3MF</div><div><div class="name">{e(request.name)}</div>'
+        f'<div class="meta">{meta}</div></div></div>',
+        f'<div class="h">{e(say("window.action"))}</div><div class="tiles">',
     ]
-    for plate in offer.plates:
-        ticked = " checked" if plate in offer.proposed else ""
-        label = e(say("window.plate").replace("{n}", str(plate)))
-        rows.append(f'<label><input type="checkbox" data-plate="{plate}"{ticked}> {label}</label>')
-    rows.append(f"</fieldset><fieldset><legend>{e(say('window.action'))}</legend>")
     for action in actions:
         ticked = " checked" if action == offer.default_action else ""
         rows.append(
-            f'<label><input type="radio" name="action" value="{action}"{ticked}> {e(say("action." + action))}</label>'
+            f'<label class="tile"><input type="radio" name="action" value="{action}"{ticked}>'
+            f"<span>{e(say('action.' + action))}</span></label>"
+        )
+    rows.append("</div>" + _folder_row(folders, default_folder, say) + '<div class="queue">')
+    rows.append(f'<div class="h">{e(say("window.plates"))}</div><div class="chips">')
+    for plate in offer.plates:
+        ticked = " checked" if plate in offer.proposed else ""
+        label = e(say("window.plate").replace("{n}", str(plate)))
+        rows.append(
+            f'<label class="chip"><input type="checkbox" data-plate="{plate}"{ticked}><span>{label}</span></label>'
         )
     rows.append(
-        "</fieldset>" + _folder_row(folders, default_folder, say) + f"<p><label>{e(say('window.copies'))} "
-        f'<input type="number" id="copies" min="1" max="999" value="1"></label></p>'
-        f"<fieldset><legend>{e(say('window.filament'))}</legend>"
+        f'</div><label class="field"><span>{e(say("window.copies"))}</span>'
+        f'<input type="number" id="copies" min="1" max="999" value="1"></label>'
+        f'<div class="h">{e(say("window.filament"))}</div><div class="chips">'
     )
     modes = FILAMENTS + (("pinned",) if request.pins is not None else ())  # only what Orca's dialog named
     for mode in modes:
         ticked = " checked" if mode == "auto" else ""
         rows.append(
-            f'<label><input type="radio" name="filament" value="{mode}"{ticked}> {e(say("filament." + mode))}</label>'
+            f'<label class="chip"><input type="radio" name="filament" value="{mode}"{ticked}>'
+            f"<span>{e(say('filament.' + mode))}</span></label>"
         )
-    rows.append("</fieldset>")
+    rows.append("</div>")
     if request.options:
         shown = ", ".join(f"{say('option.' + name)}: {say('value.' + str(value).lower())}" for name, value in
                           request.options.items())  # fmt: skip
-        rows.append(f"<p><span class=k>{e(say('window.options'))}</span> {e(shown)}</p>")
+        rows.append(f'<p class="note">{e(say("window.options"))}: {e(shown)}</p>')
+    rows.append("</div>")
     for warning in request.warnings:
         rows.append(f'<p class="warn">{e(say("warning." + warning))}</p>')
-    rows.append(
-        f'<p class="buttons"><button id="cancel">{e(say("window.cancel"))}</button> '
-        f'<button id="send" class="primary">{e(say("window.send"))}</button></p>'
+    footer = (
+        f'<button id="cancel" class="secondary">{e(say("window.cancel"))}</button>'
+        f'<button id="send" class="primary">{e(say("window.send"))}</button>'
     )
-    return _PAGE.replace("{BODY}", "\n".join(rows))
+    return _PAGE.replace("{BODY}", "\n".join(rows)).replace("{FOOTER}", footer)
 
 
 def _folder_row(folders, default_folder, say) -> str:
@@ -162,26 +176,69 @@ def _folder_row(folders, default_folder, say) -> str:
     for number, path in folders:
         ticked = " selected" if number == chosen else ""
         options.append(f'<option value="{number}"{ticked}>{e(path)}</option>')
-    return f'<p><label>{e(say("window.folder"))} <select id="folder">' + "".join(options) + "</select></label></p>"
+    return (
+        f'<label class="field"><span>{e(say("window.folder"))}</span><select id="folder">'
+        + "".join(options)
+        + "</select></label>"
+    )
 
 
 _PAGE = """<!doctype html><html lang="en"><meta charset="utf-8">
 <style>
-body{font:13px system-ui,sans-serif;margin:16px;color:#222;background:#fff}
-@media (prefers-color-scheme:dark){body{color:#ddd;background:#2b2b2b}}
-h1{font-size:16px;margin:0 0 12px} .k{opacity:.7} fieldset{border:1px solid #8884;margin:10px 0;padding:6px 10px}
-label{display:block;margin:3px 0} .warn{color:#b26b00} .buttons{text-align:right;margin-top:16px}
-button{padding:5px 14px;margin-left:8px} .primary{font-weight:600}
+#bd{--fg:var(--orca-fg,#262e30);--bg:var(--orca-bg,#fff);--muted:var(--orca-muted,#6b6b6b);
+ --line:var(--orca-border,#d0d0d0);--accent:var(--orca-accent,#009688)}
+html,body#bd{height:100%}
+body#bd{margin:0;display:flex;flex-direction:column;background:var(--bg);color:var(--fg);
+ font:13px/1.4 var(--orca-font,system-ui,-apple-system,"Segoe UI",sans-serif)}
+#bd .main{flex:1;overflow:auto;padding:18px 22px 10px}
+#bd .file{display:flex;gap:12px;align-items:center;padding:12px 14px;border:1px solid var(--line);border-radius:8px}
+#bd .badge{flex:none;width:40px;height:40px;border-radius:8px;display:grid;place-items:center;font-size:11px;
+ font-weight:700;letter-spacing:.04em;color:var(--fg);background:rgba(0,150,136,.30)}
+#bd .name{font-size:14px;font-weight:600;word-break:break-all}
+#bd .meta{color:var(--muted);margin-top:2px}
+#bd .meta strong{color:var(--fg);font-weight:600}
+#bd .hash{display:block;font-size:11px;margin-top:2px}
+#bd code{font:11px ui-monospace,Consolas,monospace}
+#bd .h{margin:16px 0 6px;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+#bd .tiles{display:flex;flex-direction:column;gap:6px}
+#bd .tile{display:flex;gap:10px;align-items:center;padding:8px 12px;border:1px solid var(--line);border-radius:6px;
+ cursor:pointer}
+#bd .tile:has(input:checked){border-color:var(--accent);background:rgba(0,150,136,.10)}
+#bd .chips{display:flex;flex-wrap:wrap;gap:6px}
+#bd .chip{display:inline-flex;gap:6px;align-items:center;padding:4px 12px 4px 8px;border:1px solid var(--line);
+ border-radius:999px;cursor:pointer}
+#bd .chip:has(input:checked){border-color:var(--accent);background:rgba(0,150,136,.10)}
+#bd input[type=radio],#bd input[type=checkbox]{margin:0;accent-color:var(--accent)}
+#bd .field{display:grid;grid-template-columns:150px 1fr;gap:10px;align-items:center;margin:14px 0 0}
+#bd .field span{color:var(--muted)}
+#bd select,#bd input[type=number]{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);
+ border-radius:6px;padding:5px 8px}
+#bd select{width:100%}
+#bd input[type=number]{width:80px}
+#bd select:focus,#bd input:focus{outline:none;border-color:var(--accent)}
+#bd .queue{transition:opacity .15s}
+#bd .queue.off{opacity:.4;pointer-events:none}
+#bd .note{margin:14px 0 0;color:var(--muted);font-size:12px}
+#bd .warn{margin:12px 0 0;padding:8px 10px;border-left:3px solid #e0a030;background:rgba(224,160,48,.12);border-radius:4px}
+#bd .foot{display:flex;justify-content:flex-end;gap:8px;padding:12px 22px;border-top:1px solid var(--line)}
+#bd button{font:inherit;min-width:96px;padding:6px 16px;border-radius:6px;cursor:pointer}
+#bd button.primary{color:#fff;background:var(--accent);border:1px solid var(--accent);font-weight:600}
+#bd button.secondary{color:var(--fg);background:transparent;border:1px solid var(--line)}
+#bd button:hover{filter:brightness(1.1)}
 </style>
-<body>{BODY}
+<body id="bd"><div class="main">{BODY}</div><div class="foot">{FOOTER}</div>
 <script>
+var picked = function (name) { var c = document.querySelector("input[name=" + name + "]:checked"); return c ? c.value : ""; };
+var queue = document.querySelector(".queue");
+var sync = function () { if (queue) { queue.classList.toggle("off", picked("action") === "library_only"); } };
+document.querySelectorAll("input[name=action]").forEach(function (r) { r.onchange = sync; });
+sync();
 document.getElementById("cancel").onclick = function () { window.orca.close(); };
 document.getElementById("send").onclick = function () {
   var plates = [];
   document.querySelectorAll("input[data-plate]").forEach(function (box) {
     if (box.checked) { plates.push(parseInt(box.getAttribute("data-plate"), 10)); }
   });
-  var picked = function (name) { var c = document.querySelector("input[name=" + name + "]:checked"); return c ? c.value : ""; };
   var folder = document.getElementById("folder");
   window.orca.submit({action: picked("action"), plates: plates,
     copies: parseInt(document.getElementById("copies").value, 10) || 1, filament: picked("filament"),
@@ -215,8 +272,8 @@ def ask(
         window = create_window(
             render(offer, say, target_name=target_name, folders=folders, default_folder=default_folder),
             say("window.title"),
-            640,
-            620,
+            600,
+            600,
             on_close=answer.on_close,
             style=modal_style,
             on_submit=answer.on_submit,

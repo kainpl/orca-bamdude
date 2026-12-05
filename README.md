@@ -123,8 +123,8 @@ printer. It never holds the server's address, the API key, an access code or a p
   that is OrcaSlicer's text; the file is in BamDude's library.
 - **The library folder** the window starts with is the one chosen on the BamDude tab, for each server; with
   **Send puts the file in the library without the window** ticked there, Send and Send all put the file in it
-  without asking. A folder that cannot take the file leaves it in the library's root, and the notification
-  says so.
+  without asking. Both are saved the moment they change, without Save. A folder that cannot take the file
+  leaves it in the library's root, and the notification says so.
 - **A printer BamDude cannot reach** (switched off, say). OrcaSlicer's Print waits for the printer's firmware version,
   which the plugin passes on only when BamDude has read it from the printer; without it, Print's Send button stays
   grey after "Synchronizing device information timed out". Use Send: after the same wait of about half a minute it

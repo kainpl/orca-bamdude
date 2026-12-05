@@ -72,6 +72,8 @@ KEYS = (
     "tab.folder_offline",
     "tab.send_direct",
     "tab.send_direct_hint",
+    "tab.preference_saved",
+    "tab.preference_failed",
     "tab.save",
     "tab.saved",
     "tab.not_recorded",
@@ -183,6 +185,7 @@ details{margin:10px 0 6px} summary{cursor:pointer;color:var(--muted)} p.hint{mar
 <label id="l-library-folder" for="library-folder"></label><p id="library-folder-hint" class="muted hint"></p>
 <select id="library-folder" hidden></select><p id="folder-note" class="muted hint" hidden></p>
 <label class="row"><input id="send-direct" type="checkbox"> <span id="l-send-direct"></span></label><p id="send-direct-hint" class="muted hint"></p>
+<p id="preference-note" class="muted hint" hidden></p>
 <details id="advanced"><summary id="advanced-summary"></summary>
 <label id="l-ca" for="ca"></label><p id="ca-hint" class="muted hint"></p><textarea id="ca" spellcheck="false"></textarea>
 <p id="ca-http" class="warn hint" hidden></p>
@@ -335,16 +338,25 @@ function save() {
   var key = el("key").value.trim();
   edit.api_key = key ? {action: "replace", value: key} : {action: state.keyRemove ? "clear" : "keep"};
   state.keyRemove = false;
-  edit.send_direct = !!el("send-direct").checked;
-  var f = state.folders;
-  if (f && f.supported && f.connected && f.server_id) {
-    var chosen = el("library-folder").value;
-    edit.library_folder = {server_id: f.server_id, folder_id: chosen ? parseInt(chosen, 10) : null};
-  }
   var readOnly = (state.settings && state.settings.read_only) || [];
   readOnly.forEach(function (f) { delete edit[f]; });
   el("key").value = ""; text("saved", "");
   send({op: "save_settings", edit: edit});
+}
+
+// The switch and the folder are saved the moment they change, alone (owner, 2026-12-05); Save is the connection's.
+function savePreference(change) {
+  el("preference-note").hidden = true;
+  change.op = "preference"; send(change);
+}
+
+function showPreference(m) {
+  if (state.settings) { state.settings.send_direct = !!m.send_direct; state.settings.library_folders = m.library_folders || {}; }
+  el("send-direct").checked = !!m.send_direct;
+  if (!m.saved) { drawFolders(); }  // back to what is stored
+  text("preference-note", t(m.saved ? "tab.preference_saved" : "tab.preference_failed"));
+  el("preference-note").className = m.saved ? "muted hint" : "warn hint";
+  el("preference-note").hidden = false;
 }
 
 function showSteps(steps) {
@@ -453,6 +465,7 @@ function receive(m) {
     if (state.folders && !state.folders.connected) { state.folders = null; send({op: "folders"}); }
   }
   else if (m.kind === "folders") { state.folders = m; drawFolders(); }
+  else if (m.kind === "preference") { showPreference(m); }
   else if (m.kind === "test") { showSteps(m.steps); }
   else if (m.kind === "exports") { showFiles(m.rows); }
   else if (m.kind === "export_deleted") { showDeleted(m); }
@@ -464,6 +477,12 @@ function receive(m) {
 
 labels();
 el("save").onclick = save;
+el("send-direct").onchange = function () { savePreference({send_direct: !!el("send-direct").checked}); };
+el("library-folder").onchange = function () {
+  var f = state.folders, chosen = el("library-folder").value;
+  if (!(f && f.supported && f.connected && f.server_id)) { return; }
+  savePreference({library_folder: {server_id: f.server_id, folder_id: chosen ? parseInt(chosen, 10) : null}});
+};
 el("key-remove").onclick = function () { state.keyRemove = !state.keyRemove; keyState(); };
 el("url").oninput = caNote; el("ca").oninput = caNote;
 el("add-header").onclick = function () { state.headers.push({name: "", action: "replace", value: ""}); drawHeaders(); };

@@ -14,7 +14,8 @@
   go into; the send window starts with it and offers every folder your key may upload into. The folder is kept
   for each BamDude server separately. If the folder cannot take the file -- deleted meanwhile, no longer
   yours, a read-only share -- the file goes into the library's root and the notification says so; a file that
-  was already in the library stays where it was, and the notification names that folder. It needs a BamDude
+  was already in the library stays where it was, and the notification names that folder. The folder, like the
+  switch below, is saved the moment it is chosen, without Save. It needs a BamDude
   server that files connector uploads into folders; with an older one the tab says files go to the root.
 - **Delete files from the export folder.** The tab's export folder has **Delete** beside each file and **Clear
   the folder** for all of them, each asked once on the tab. Only the listed `.3mf` files are deleted, never
@@ -25,6 +26,9 @@
 - **Live monitoring stays on.** It reads the farm until you switch it off, and is on again when OrcaSlicer starts;
   it no longer switches itself off ten minutes after your last action in the tab. While OrcaSlicer is minimised it
   reads nothing, as before.
+- **A tidier send window.** The file, its size and the printer sit together at the top, the action is a
+  row of choices, and the buttons stay at the bottom; plates, copies and filament are dimmed while "Only put
+  it in the library" is chosen. OrcaSlicer's own styles had pressed the text against the window's edge.
 - **Send without the window.** A switch on the tab makes OrcaSlicer's Send and Send all put the file in the
   library folder at once, without the plugin's window. Print still opens the window, to choose the queue.
 - **The API key is a field you can see.** The tab hid the key behind a list whose first choice was "Keep the saved
