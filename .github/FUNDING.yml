@@ -1,2 +1,7 @@
-# The Sponsor button: the same jar as BamDude.
-custom: ["https://send.monobank.ua/jar/2vREyf3SrF"]
+# The Sponsor button: the same links as BamDude and every other kainpl repository
+# (their default lives in kainpl/.github). PayPal and USDT (TRC20) are not URLs, which
+# is all `custom` takes, so the second link opens the Support section of the profile
+# README, where they are listed.
+custom:
+  - https://send.monobank.ua/jar/2vREyf3SrF
+  - https://github.com/kainpl/kainpl#support
