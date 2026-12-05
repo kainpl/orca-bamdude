@@ -252,3 +252,78 @@ def test_the_certificate_note_follows_what_is_typed():
     assert _page(typed, ["ca-http"])["read"]["ca-http"]["hidden"] is False
     cleared = typed + [{"set": "ca", "value": ""}]
     assert _page(cleared, ["ca-http"])["read"]["ca-http"]["hidden"] is True
+
+
+# -- the library folder and Send without the window ---------------------------------------------------------------
+
+ROWS = [{"id": 3, "path": "Clients"}, {"id": 4, "path": "Clients / Acme"}]
+
+
+def _folders(supported=True, connected=True, rows=ROWS):
+    return {"kind": "folders", "supported": supported, "connected": connected, "server_id": "srv-1", "rows": rows}
+
+
+def test_the_tab_asks_for_the_folders_with_its_state():
+    outbound = _page([{"message": _state()}], [])["outbound"]
+    assert {"op": "folders"} in outbound
+
+
+def test_the_folder_list_has_the_root_and_this_servers_folder_chosen():
+    steps = [{"message": _state(library_folders={"srv-1": 4, "other": 3})}, {"message": _folders()}]
+    read = _page(steps, ["library-folder", "folder-note"])["read"]
+    assert read["library-folder"]["values"] == ["", "3", "4"]
+    assert read["library-folder"]["texts"] == [_say("tab.folder_root"), "Clients", "Clients / Acme"]
+    assert read["library-folder"]["value"] == "4"
+    assert read["library-folder"]["hidden"] is False and read["folder-note"]["hidden"] is True
+
+
+def test_a_saved_folder_the_server_no_longer_lists_shows_the_root():
+    steps = [{"message": _state(library_folders={"srv-1": 77})}, {"message": _folders()}]
+    assert _page(steps, ["library-folder"])["read"]["library-folder"]["value"] == ""
+
+
+@pytest.mark.parametrize(
+    "message, note",
+    [
+        (_folders(supported=False), "tab.folder_unsupported"),
+        (_folders(supported=False, connected=False), "tab.folder_offline"),
+    ],
+)
+def test_without_folders_the_tab_says_why_and_hides_the_list(message, note):
+    read = _page([{"message": _state()}, {"message": message}], ["library-folder", "folder-note"])["read"]
+    assert read["library-folder"]["hidden"] is True
+    assert read["folder-note"]["hidden"] is False and read["folder-note"]["texts"] == [_say(note)]
+
+
+def test_the_send_switch_shows_what_is_saved():
+    assert _page([{"message": _state(send_direct=True)}], ["send-direct"])["read"]["send-direct"]["checked"] is True
+    assert _page([{"message": _state()}], ["send-direct"])["read"]["send-direct"]["checked"] is False
+
+
+def test_save_sends_the_switch_and_this_servers_folder():
+    steps = [
+        {"message": _state(library_folders={"srv-1": 4})},
+        {"message": _folders()},
+        {"set": "library-folder", "value": "3"},
+        {"tick": "send-direct", "value": True},
+        {"click": "save"},
+    ]
+    edit = _saved_edit(_page(steps, [])["outbound"])
+    assert edit["send_direct"] is True
+    assert edit["library_folder"] == {"server_id": "srv-1", "folder_id": 3}
+
+
+def test_the_root_is_saved_as_no_folder():
+    steps = [
+        {"message": _state(library_folders={"srv-1": 4})},
+        {"message": _folders()},
+        {"set": "library-folder", "value": ""},
+        {"click": "save"},
+    ]
+    assert _saved_edit(_page(steps, [])["outbound"])["library_folder"] == {"server_id": "srv-1", "folder_id": None}
+
+
+def test_without_a_folder_list_save_leaves_the_folders_alone():
+    steps = [{"message": _state()}, {"message": _folders(supported=False)}, {"click": "save"}]
+    edit = _saved_edit(_page(steps, [])["outbound"])
+    assert "library_folder" not in edit and edit["send_direct"] is False

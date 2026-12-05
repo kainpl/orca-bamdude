@@ -233,9 +233,13 @@ def _library_folders(client, capabilities):
     if not capabilities.allows("library_folders"):
         return None
     try:
-        rows = client.folders()
+        return _folder_pairs(client.folders())
     except (HttpError, TransportError):
         return ()
+
+
+def _folder_pairs(rows) -> tuple:
+    """The server's folder rows as ``(id, path)``; a row without a number is not offered."""
     return tuple(
         (row["id"], str(row.get("path") or row.get("name") or row["id"]))
         for row in rows
@@ -692,6 +696,30 @@ class BamDudePage(orca.pages.PagesPluginCapabilityBase):
 
         _background("exports", run)
 
+    def _folders(self, data=None):
+        """The library folders of the connected server, for the tab's default folder (a plugin thread reads them). No
+        connection, an older server or a failed read is no list: the page then leaves the saved folders alone."""
+        context = RUNTIME.fleet.send_context()
+        if context is None:
+            self._post("folders", supported=False, connected=False, server_id=None, rows=[])
+            return
+        client, capabilities, _snapshot = context
+        if not capabilities.allows("library_folders"):
+            self._post("folders", supported=False, connected=True, server_id=capabilities.server_id, rows=[])
+            return
+
+        def run():
+            try:
+                pairs = _folder_pairs(client.folders())
+            except (HttpError, TransportError) as exc:
+                self._post("error", op="folders", code=exc.code if isinstance(exc, HttpError) else exc.kind)
+                self._post("folders", supported=False, connected=False, server_id=None, rows=[])
+                return
+            rows = [{"id": number, "path": path} for number, path in pairs]
+            self._post("folders", supported=True, connected=True, server_id=capabilities.server_id, rows=rows)
+
+        _background("folders", run)
+
     def _send(self, data):
         target = data.get("target") if isinstance(data.get("target"), dict) else {}
         token = str(data.get("token") or "")
@@ -793,6 +821,7 @@ class BamDudePage(orca.pages.PagesPluginCapabilityBase):
         "history": _history,
         "history_action": _history_action,
         "exports": _exports,
+        "folders": _folders,
         "send": _send,
         "snapshot": _snapshot,
         "open_bamdude": _open_bamdude,

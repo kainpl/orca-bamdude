@@ -21,8 +21,8 @@ its HTTP API.
   tab.
 - **Print and Send go to the farm.** OrcaSlicer's own Print and Send buttons open a window over the plugin's copy of
   the sliced file: print as soon as the queue allows, queue it and start it by hand, or only put the file in BamDude's
-  library; how many copies; filament chosen by BamDude, from the external spool, or from the AMS slots you chose in
-  OrcaSlicer.
+  library, and in which library folder; how many copies; filament chosen by BamDude, from the external spool, or
+  from the AMS slots you chose in OrcaSlicer. Send can also put the file in the library without the window.
 - **What you sent is followed.** For a day, while OrcaSlicer is open: in the queue, printer chosen, printing, first
   layer started, finished, failed or cancelled — each said once.
 - **The BamDude tab.** Connection settings with a step-by-step check, the farm with live monitoring and a camera
@@ -110,6 +110,10 @@ original.
 - **Print** offers the queue first; **Send** offers the library first and queues nothing unless you choose to. A
   notification says where the file went. After Send, OrcaSlicer's own message speaks of "the printer's storage" —
   that is OrcaSlicer's text; the file is in BamDude's library.
+- **The library folder** the window starts with is the one chosen on the BamDude tab, for each server; with
+  **Send puts the file in the library without the window** ticked there, Send and Send all put the file in it
+  without asking. A folder that cannot take the file leaves it in the library's root, and the notification
+  says so.
 - **A printer BamDude cannot reach** (switched off, say). OrcaSlicer's Print waits for the printer's firmware version,
   which the plugin passes on only when BamDude has read it from the printer; without it, Print's Send button stays
   grey after "Synchronizing device information timed out". Use Send: after the same wait of about half a minute it

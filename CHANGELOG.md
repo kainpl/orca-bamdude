@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- **A library folder for what you send.** On the BamDude tab, choose the library folder files from OrcaSlicer
+  go into; the send window starts with it and offers every folder your key may upload into. The folder is kept
+  for each BamDude server separately. If the folder cannot take the file -- deleted meanwhile, no longer
+  yours, a read-only share -- the file goes into the library's root and the notification says so; a file that
+  was already in the library stays where it was, and the notification names that folder. It needs a BamDude
+  server that files connector uploads into folders; with an older one the tab says files go to the root.
+- **Send without the window.** A switch on the tab makes OrcaSlicer's Send and Send all put the file in the
+  library folder at once, without the plugin's window. Print still opens the window, to choose the queue.
 - **The API key is a field you can see.** The tab hid the key behind a list whose first choice was "Keep the saved
   key", so a person who found "A key is saved" did not know how to change it. The field is always there now: a key
   pasted into it replaces the saved one on Save, an empty field keeps it, and *Remove the saved key* removes it on

@@ -250,3 +250,40 @@ def test_an_open_history_hears_a_new_milestone_and_a_pause_without_a_reload(tmp_
     finally:
         host.close()
         farm.server.close()
+
+
+def test_the_folders_come_to_the_page_with_the_server_they_belong_to(tmp_path):
+    from test_agent_send import FolderFarm
+
+    farm = FolderFarm()
+    host = Host(tmp_path / "data-folders")
+    host.install()
+    host.write_base(AGENT, {"server_url": farm.server.url + "/base", "api_key": KEY})
+    try:
+        connected(host)
+        host.page_message({"op": "folders"})
+        assert wait_for(lambda: posts(host, "folders"))
+        (answer,) = posts(host, "folders")
+        assert answer["supported"] is True and answer["connected"] is True and answer["server_id"] == "server-1"
+        assert answer["rows"] == [{"id": 3, "path": "Clients"}, {"id": 4, "path": "Clients / Acme"}]
+    finally:
+        host.close()
+        farm.server.close()
+
+
+def test_a_server_that_does_not_file_into_folders_is_told_to_the_page(host, farm):
+    connected(host)
+    host.page_message({"op": "folders"})
+    assert wait_for(lambda: posts(host, "folders"))
+    answer = posts(host, "folders")[-1]
+    assert (answer["supported"], answer["connected"], answer["rows"]) == (False, True, [])
+    assert farm.requests("/connector/folders") == []
+
+
+def test_with_no_connection_the_page_hears_there_are_no_folders(host, farm, monkeypatch):
+    connected(host)
+    monkeypatch.setattr(adapter().RUNTIME.fleet, "send_context", lambda: None)  # the connection is gone
+    host.page_message({"op": "folders"})
+    assert wait_for(lambda: posts(host, "folders"))
+    answer = posts(host, "folders")[-1]
+    assert (answer["supported"], answer["connected"], answer["rows"]) == (False, False, [])

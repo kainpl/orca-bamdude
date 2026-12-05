@@ -46,6 +46,9 @@ if (input.mode === 'config') {
     else if (step.set) {  // the person types into a field
       element(step.set).value = step.value;
       if (element(step.set).oninput) element(step.set).oninput();
+    } else if (step.tick) {  // the person ticks or clears a checkbox
+      element(step.tick).checked = step.value;
+      if (element(step.tick).onchange) element(step.tick).onchange();
     }
   }
   const texts = e => [e.textContent, ...e.children.flatMap(texts)].filter(Boolean);
@@ -53,7 +56,7 @@ if (input.mode === 'config') {
   for (const id of input.read) {
     const e = element(id);
     read[id] = {texts: texts(e), values: e.children.map(c => c.value), hidden: e.hidden, open: !!e.open,
-      placeholder: e.placeholder || '', value: e.value};
+      placeholder: e.placeholder || '', value: e.value, checked: !!e.checked};
   }
   process.stdout.write(JSON.stringify({read, outbound}));
 } else {

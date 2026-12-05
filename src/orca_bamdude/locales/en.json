@@ -265,7 +265,14 @@
       "failed": "failed",
       "cancelled": "cancelled",
       "unavailable": "not followed"
-    }
+    },
+    "library_folder": "Library folder",
+    "library_folder_hint": "Where files sent from OrcaSlicer go in the BamDude library. The send window starts with this folder, and Send without the window uses it.",
+    "folder_root": "The library's root",
+    "folder_unsupported": "This BamDude puts files from the plugin in the library's root.",
+    "folder_offline": "Connect to BamDude to choose a folder.",
+    "send_direct": "Send puts the file in the library without the window",
+    "send_direct_hint": "OrcaSlicer's Send and Send all put the file in this library folder without opening the plugin's window. Print always opens it, to choose the queue."
   },
   "config": {
     "global_note": "BamDude's connection settings -- the address, the API key, the proxy headers -- are in the BamDude tab.",

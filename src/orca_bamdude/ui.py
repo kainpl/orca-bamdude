@@ -66,6 +66,13 @@ KEYS = (
     "tab.add_header",
     "tab.remove",
     "tab.export_dir",
+    "tab.library_folder",
+    "tab.library_folder_hint",
+    "tab.folder_root",
+    "tab.folder_unsupported",
+    "tab.folder_offline",
+    "tab.send_direct",
+    "tab.send_direct_hint",
     "tab.save",
     "tab.saved",
     "tab.not_recorded",
@@ -166,6 +173,9 @@ details{margin:10px 0 6px} summary{cursor:pointer;color:var(--muted)} p.hint{mar
 <label id="l-key" for="key"></label><p id="key-state" class="muted hint"></p>
 <div class="row"><input id="key" type="password" autocomplete="off"><button id="key-remove" hidden></button></div>
 <label id="l-export" for="export"></label><input id="export" type="text" autocomplete="off">
+<label id="l-library-folder" for="library-folder"></label><p id="library-folder-hint" class="muted hint"></p>
+<select id="library-folder" hidden></select><p id="folder-note" class="muted hint" hidden></p>
+<label class="row"><input id="send-direct" type="checkbox"> <span id="l-send-direct"></span></label><p id="send-direct-hint" class="muted hint"></p>
 <details id="advanced"><summary id="advanced-summary"></summary>
 <label id="l-ca" for="ca"></label><p id="ca-hint" class="muted hint"></p><textarea id="ca" spellcheck="false"></textarea>
 <p id="ca-http" class="warn hint" hidden></p>
@@ -188,7 +198,7 @@ details{margin:10px 0 6px} summary{cursor:pointer;color:var(--muted)} p.hint{mar
 <script>
 "use strict";
 var T = /*T*/, RIGHTS = /*RIGHTS*/;
-var state = {settings: null, headers: [], printers: [], keyRemove: false};
+var state = {settings: null, headers: [], printers: [], keyRemove: false, folders: null};
 function t(key) { return Object.prototype.hasOwnProperty.call(T, key) ? T[key] : key; }
 function send(message) { if (window.orca && window.orca.postMessage) { window.orca.postMessage(message); } }
 function el(id) { return document.getElementById(id); }
@@ -203,6 +213,8 @@ function labels() {
   text("url-hint", t("tab.url_hint")); text("advanced-summary", t("tab.advanced")); text("ca-hint", t("tab.ca_hint"));
   text("ca-http", t("tab.ca_http")); text("headers-hint", t("tab.headers_hint"));
   text("add-header", t("tab.add_header")); text("l-export", t("tab.export_dir")); text("save", t("tab.save"));
+  text("l-library-folder", t("tab.library_folder")); text("library-folder-hint", t("tab.library_folder_hint"));
+  text("l-send-direct", t("tab.send_direct")); text("send-direct-hint", t("tab.send_direct_hint"));
   text("h-check", t("tab.check")); text("check", t("tab.check")); text("h-fleet", t("tab.fleet"));
   text("l-live", t("tab.live")); text("refresh", t("tab.refresh")); text("h-exports", t("tab.exports"));
   text("list-files", t("tab.list_files")); text("l-send-to", t("tab.send_to")); text("h-history", t("tab.history"));
@@ -249,6 +261,8 @@ function showState(s) {
   caNote();
   state.headers = (v.headers || []).map(function (h) { return {name: h.name, action: "keep"}; });
   drawHeaders();
+  el("send-direct").checked = !!v.send_direct;
+  drawFolders(); send({op: "folders"});  // the server may have changed with these settings
   var notices = el("notices"); clear(notices);
   if (s.blocked) { notices.appendChild(node("p", t("tab.blocked." + s.blocked), "warn")); }
   if (s.previous_load === "unfinished") { notices.appendChild(node("p", t("tab.previous_load"), "muted")); }
@@ -269,6 +283,25 @@ function keyState() {
 
 // An http address uses no certificate; one stored beside it serves only a preset with an https address.
 function caNote() { el("ca-http").hidden = !(/^http:/i.test(el("url").value.trim()) &&el("ca").value.trim()); }
+
+// The library folder of THIS server (its folders are numbered by it): the root, then what the key may upload into.
+// No list -- an older server, or no connection -- says why, and a save leaves the folders as they are.
+function drawFolders() {
+  var f = state.folders, select = el("library-folder");
+  if (!f) { return; }
+  var usable = !!(f.supported && f.connected);
+  select.hidden = !usable; el("folder-note").hidden = usable;
+  text("folder-note", t(f.connected ? "tab.folder_unsupported" : "tab.folder_offline"));
+  if (!usable) { return; }
+  clear(select);
+  var root = node("option", t("tab.folder_root")); root.value = ""; select.appendChild(root);
+  var saved = ((state.settings && state.settings.library_folders) || {})[f.server_id], chosen = "";
+  f.rows.forEach(function (r) {
+    var o = node("option", r.path); o.value = String(r.id); select.appendChild(o);
+    if (r.id === saved) { chosen = String(r.id); }
+  });
+  select.value = chosen;
+}
 
 function drawHeaders() {
   var box = el("headers"); clear(box);
@@ -291,6 +324,12 @@ function save() {
   var key = el("key").value.trim();
   edit.api_key = key ? {action: "replace", value: key} : {action: state.keyRemove ? "clear" : "keep"};
   state.keyRemove = false;
+  edit.send_direct = !!el("send-direct").checked;
+  var f = state.folders;
+  if (f && f.supported && f.connected && f.server_id) {
+    var chosen = el("library-folder").value;
+    edit.library_folder = {server_id: f.server_id, folder_id: chosen ? parseInt(chosen, 10) : null};
+  }
   var readOnly = (state.settings && state.settings.read_only) || [];
   readOnly.forEach(function (f) { delete edit[f]; });
   el("key").value = ""; text("saved", "");
@@ -381,7 +420,12 @@ function receive(m) {
   if (!m || typeof m !== "object") { return; }
   if (m.kind === "state") { showState(m); }
   else if (m.kind === "lease") { el("live").checked = !!m.on; el("live-expired").hidden = !m.expired; text("live-expired", t("tab.live_expired")); }
-  else if (m.kind === "fleet") { showFleet(m); }
+  else if (m.kind === "fleet") {
+    showFleet(m);
+    // A list asked for before the connection came: asked again now that there is one.
+    if (state.folders && !state.folders.connected) { state.folders = null; send({op: "folders"}); }
+  }
+  else if (m.kind === "folders") { state.folders = m; drawFolders(); }
   else if (m.kind === "test") { showSteps(m.steps); }
   else if (m.kind === "exports") { showFiles(m.rows); }
   else if (m.kind === "history") { showHistory(m.rows, m.writable, m.paused, m.connected); }
