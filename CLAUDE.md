@@ -173,7 +173,12 @@ python tools/build_wheel.py      # dist/orca_bamdude_any.whl
 
 `__version__` in `src/orca_bamdude/__init__.py` is the plugin version (`X.Y.Z`, pre-releases `X.Y.ZbN` /
 `X.Y.ZrcN`), independent of BamDude's. The wheel's file name is fixed (`orca_bamdude_any.whl`): OrcaSlicer keys a
-plugin's settings, storage and permissions by it. `tools/build_wheel.py` builds it reproducibly (sorted members, fixed
+locally installed plugin's settings, storage and permissions by it. One installed from Orca Cloud's Plugin Hub is
+keyed by its listing's UUID and unpacked under `orca_plugins/_subscribed/<user>/<uuid>/` (storage
+`plugin_data/_subscribed/<user>/<uuid>`); `orca_adapter.install_facts` knows both layouts, and an installation with
+no settings of its own reads, then saves as its own, those of the other one (`stored_base`; a preset's override
+likewise), so a switch keeps the connection. A stable release also goes to Orca Cloud (`release.yml`, the
+`ORCACLOUD_PUBLISH_URL` variable, `docs/orca-cloud.md` as the listing description; `CONTRIBUTING.md`). `tools/build_wheel.py` builds it reproducibly (sorted members, fixed
 timestamps and modes; `.gitattributes` keeps every checkout LF so a local build equals CI's).
 
 - Branches: `dev` takes the work (PRs target `dev`); `main` holds released code and only fast-forwards from `dev`.

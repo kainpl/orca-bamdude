@@ -3,8 +3,12 @@
 Sources: OrcaSlicer at tag ``v2.5.0-rc`` (read through ``git show``) and the H-preflight runs 1 and 2 on the real
 host (host spec r2.3.2, analysis RF-1…RF-16). What it models:
 
-- **Install layout.** The wheel is unpacked to ``<data_dir>/orca_plugins/<key>.whl/__whl_extracted__/<package>``;
-  config lives in ``<data_dir>/orca_plugins/config.json``, storage in ``<data_dir>/orca_plugins/plugin_data/<key>``.
+- **Install layout.** A local wheel is unpacked to ``<data_dir>/orca_plugins/<key>.whl/__whl_extracted__/<package>``
+  and stores in ``<data_dir>/orca_plugins/plugin_data/<key>``; one installed from Orca Cloud's Plugin Hub
+  (``Host(..., cloud_user=..., key=<uuid>)``) to ``<data_dir>/orca_plugins/_subscribed/<user>/<uuid>/__whl_extracted__/
+  <package>``, storing in ``<data_dir>/orca_plugins/plugin_data/_subscribed/<user>/<uuid>`` (v2.5.3
+  ``plugin_loader::install_plugin``, ``PluginManager::get_storage_dir``). Config of every installation lives in
+  ``<data_dir>/orca_plugins/config.json``, each entry under its plugin key.
 - **Registration.** Import and ``register_capabilities()`` run in the discovery context without an audit context.
   ``request_permissions`` works only there; one combined prompt asks for what is not granted yet. A refusal discards
   the load: no capability is created, the plugin is marked disabled, and later loads do not import it until
@@ -156,10 +160,15 @@ class UiThread:
 class Host:
     """One OrcaSlicer process with one data dir and the plugin's install folder."""
 
-    def __init__(self, data_dir: Path):
+    def __init__(self, data_dir: Path, key: str = WHEEL_KEY, cloud_user: str | None = None):
         self.data_dir = Path(data_dir)
         self.plugins_dir = self.data_dir / "orca_plugins"
-        self.extracted = self.plugins_dir / f"{WHEEL_KEY}.whl" / "__whl_extracted__"
+        self.key = key
+        self.cloud_user = cloud_user
+        if cloud_user is None:
+            self.extracted = self.plugins_dir / f"{key}.whl" / "__whl_extracted__"
+        else:
+            self.extracted = self.plugins_dir / "_subscribed" / cloud_user / key / "__whl_extracted__"
         self.ui = UiThread()
         self.closing = False
         self.prompt_answer = True  # what the user answers to the next permission prompt
@@ -195,36 +204,41 @@ class Host:
 
     @property
     def plugin_key(self) -> str:
-        return WHEEL_KEY
+        return self.key
 
     @property
     def storage_dir(self) -> Path:
-        return self.plugins_dir / "plugin_data" / WHEEL_KEY
+        if self.cloud_user is None:
+            return self.plugins_dir / "plugin_data" / self.key
+        return self.plugins_dir / "plugin_data" / "_subscribed" / self.cloud_user / self.key
 
-    def write_base(self, capability: str, config: dict, as_string: bool = False) -> None:
+    def write_base(
+        self, capability: str, config: dict, as_string: bool = False, key: str | None = None, version: str = "0.1.0"
+    ) -> None:
+        """The base entry OrcaSlicer saves; ``key`` writes another installation's (default: this one's)."""
+        key = key or self.key
         path = self.plugins_dir / "config.json"
         root = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"config": []}
-        root["config"] = [
-            e for e in root["config"] if not (e["plugin_key"] == WHEEL_KEY and e["capability"] == capability)
-        ]
+        root["config"] = [e for e in root["config"] if not (e["plugin_key"] == key and e["capability"] == capability)]
         root["config"].append(
             {
-                "plugin_key": WHEEL_KEY,
+                "plugin_key": key,
                 "capability": capability,
                 "capability_type": "printer-connection",
-                "plugin_version": "0.1.0",
+                "plugin_version": version,
                 "cap_config": json.dumps(config) if as_string else config,
             }
         )
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(root, indent="\t"), encoding="utf-8")
 
-    def read_base(self, capability: str) -> dict | None:
+    def read_base(self, capability: str, key: str | None = None) -> dict | None:
+        key = key or self.key
         path = self.plugins_dir / "config.json"
         if not path.exists():
             return None
         for entry in json.loads(path.read_text(encoding="utf-8"))["config"]:
-            if entry["plugin_key"] == WHEEL_KEY and entry["capability"] == capability:
+            if entry["plugin_key"] == key and entry["capability"] == capability:
                 stored = entry["cap_config"]
                 return json.loads(stored) if isinstance(stored, str) else stored
         return None
@@ -289,7 +303,7 @@ class Host:
     def audited(self, capability: str, fn, *args):
         """A trampoline call: the plugin's audit context is set for its duration."""
         previous = getattr(_local, "plugin", None)
-        _local.plugin = (WHEEL_KEY, capability)
+        _local.plugin = (self.key, capability)
         try:
             return fn(*args)
         finally:
@@ -611,18 +625,22 @@ class Host:
 
     def _override_for(self, capability: str):
         for entry in self.preset_overrides:
-            if entry.get("capability") == capability and entry.get("plugin_key") == WHEEL_KEY:
+            if entry.get("capability") == capability and entry.get("plugin_key") == self.key:
                 return entry.get("cap_config")
         return None
 
-    def set_override(self, capability: str, config: dict | None) -> None:
-        self.preset_overrides = [e for e in self.preset_overrides if e.get("capability") != capability]
+    def set_override(self, capability: str, config: dict | None, key: str | None = None) -> None:
+        """The preset's override; ``key`` writes another installation's (default: this one's)."""
+        key = key or self.key
+        self.preset_overrides = [
+            e for e in self.preset_overrides if not (e.get("capability") == capability and e.get("plugin_key") == key)
+        ]
         if config is not None:
             self.preset_overrides.append(
                 {
                     "capability": capability,
                     "capability_type": "printer-connection",
-                    "plugin_key": WHEEL_KEY,
+                    "plugin_key": key,
                     "plugin_version": "0.1.0",
                     "cap_config": config,
                 }

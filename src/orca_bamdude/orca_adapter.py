@@ -16,6 +16,7 @@ import encodings.cp437  # noqa: F401 -- lazy stdlib codecs are imported at load,
 import encodings.idna  # noqa: F401
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -40,15 +41,20 @@ NOTIFICATION_LEVELS = {"Regular": "RegularNotificationLevel", "Warning": "Warnin
 
 
 def install_facts(module_file: str) -> dict:
-    """Where OrcaSlicer unpacked us: ``<data_dir>/orca_plugins/<key>.whl/__whl_extracted__/<package>/``.
-
-    The plugin key is the install folder without ``.whl``; an unexpected layout leaves it unknown, never guessed.
+    """Where OrcaSlicer unpacked us. A local wheel: ``<data_dir>/orca_plugins/<key>.whl/__whl_extracted__/<package>/``,
+    the key being the install folder without ``.whl``. One installed from Orca Cloud's Plugin Hub:
+    ``<data_dir>/orca_plugins/_subscribed/<user>/<uuid>/__whl_extracted__/<package>/``, the key being the UUID
+    (v2.5.3 ``plugin_loader::install_plugin``). An unexpected layout leaves them unknown, never guessed.
     """
     parts = PurePath(os.path.abspath(module_file)).parts
-    facts = {"data_dir": None, "plugin_key": None}
+    facts = {"data_dir": None, "plugin_key": None, "cloud_user": None}
     if "__whl_extracted__" not in parts:
         return facts
     index = len(parts) - 1 - parts[::-1].index("__whl_extracted__")
+    if index >= 5 and parts[index - 3] == "_subscribed" and parts[index - 4] == "orca_plugins":
+        facts["data_dir"] = str(PurePath(*parts[: index - 4]))
+        facts["plugin_key"], facts["cloud_user"] = parts[index - 1], parts[index - 2]
+        return facts
     if index < 3 or parts[index - 2] != "orca_plugins":
         return facts
     folder = parts[index - 1]
@@ -58,29 +64,57 @@ def install_facts(module_file: str) -> dict:
 
 
 def storage_path(facts: dict) -> str | None:
+    """The folder ``PluginManager::get_storage_dir`` gives this installation."""
     if not facts["data_dir"] or not facts["plugin_key"]:
         return None
-    return os.path.join(facts["data_dir"], "orca_plugins", "plugin_data", facts["plugin_key"])
+    data = os.path.join(facts["data_dir"], "orca_plugins", "plugin_data")
+    if facts.get("cloud_user"):
+        return os.path.join(data, "_subscribed", facts["cloud_user"], facts["plugin_key"])
+    return os.path.join(data, facts["plugin_key"])
 
 
-def read_base(facts: dict) -> dict | None:
-    """The agent's base entry in ``orca_plugins/config.json``, read as a file (no API exists before ``on_load``)."""
+def _version_key(text) -> tuple:
+    return tuple(int(m.group()) if (m := re.match(r"\d+", part)) else 0 for part in str(text or "").split("."))
+
+
+def stored_base(facts: dict) -> tuple:
+    """The agent's base entry in ``orca_plugins/config.json`` and the plugin key it is stored under, read as a file
+    (no API exists before ``on_load``): ``(config, key)``, or ``(None, None)``.
+
+    This installation's own entry; while it has none, another installation's of this plugin -- a local wheel and a
+    Plugin Hub install have different keys, so switching between them would otherwise start with no settings. Of
+    those that name a server, the newest plugin version, then the one saved last.
+    """
     if not facts["data_dir"] or not facts["plugin_key"]:
-        return None
+        return None, None
     try:
         # OrcaSlicer (or a second one closing down) may be replacing the file: a sharing violation is waited out.
         root = json.loads(locking.read_text(os.path.join(facts["data_dir"], "orca_plugins", "config.json")))
     except (OSError, ValueError):
-        return None
+        return None, None
     entries = root.get("config") if isinstance(root, dict) else None
-    for entry in entries if isinstance(entries, list) else []:
-        if (
-            isinstance(entry, dict)
-            and entry.get("plugin_key") == facts["plugin_key"]
-            and entry.get("capability") == AGENT_CAPABILITY
-        ):
-            return _object(entry.get("cap_config"))
-    return None
+    ours = [
+        entry
+        for entry in (entries if isinstance(entries, list) else [])
+        if isinstance(entry, dict) and entry.get("capability") == AGENT_CAPABILITY
+    ]
+    for entry in ours:
+        if entry.get("plugin_key") == facts["plugin_key"]:
+            return _object(entry.get("cap_config")), facts["plugin_key"]
+    others = []
+    for position, entry in enumerate(ours):
+        config = _object(entry.get("cap_config"))
+        if isinstance(config, dict) and config.get("server_url") and isinstance(entry.get("plugin_key"), str):
+            others.append(((_version_key(entry.get("plugin_version")), position), config, entry["plugin_key"]))
+    if not others:
+        return None, None
+    _rank, config, key = max(others, key=lambda other: other[0])
+    return config, key
+
+
+def read_base(facts: dict) -> dict | None:
+    """The base that applies to this installation (see ``stored_base``)."""
+    return stored_base(facts)[0]
 
 
 def _object(stored):
@@ -175,11 +209,19 @@ def _preset_override():
         return None, name, "unreadable"
     if not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries):
         return None, name, "unreadable"
-    for entry in entries:
-        if entry.get("capability") == AGENT_CAPABILITY and entry.get("plugin_key") == INSTALL["plugin_key"]:
+    ours = [entry for entry in entries if entry.get("capability") == AGENT_CAPABILITY]
+    for entry in ours:
+        if entry.get("plugin_key") == INSTALL["plugin_key"]:
             config = _object(entry.get("cap_config"))
             if not isinstance(config, dict):
                 return None, name, "not_an_object"
+            return config, name, None
+    # None of this installation's own: the last one another installation of this plugin saved for the preset, if it
+    # names a server (a local wheel and a Plugin Hub install have different keys; the preset names the agent, not
+    # the key) -- falling back to base there could send the key to the global server.
+    for entry in reversed(ours):
+        config = _object(entry.get("cap_config"))
+        if isinstance(config, dict) and config.get("server_url"):
             return config, name, None
     return None, name, None
 
@@ -192,8 +234,25 @@ def refresh_settings():
         RUNTIME.set_host_version(info.get("version"))
     except Exception:  # noqa: BLE001 -- English is said instead, and nothing is sent
         pass
+    _take_over_settings()
     override, preset_name, error = _preset_override()
     return RUNTIME.apply_settings(read_base(INSTALL) or {}, override, preset_name, override_error=error)
+
+
+def _take_over_settings() -> None:
+    """Save another installation's settings as this one's while it has none of its own (see ``stored_base``), with
+    the agent's own save, and say so once. UI thread, as every save of the settings."""
+    agent = _capabilities.get("agent")
+    config, key = stored_base(INSTALL)
+    if agent is None or key is None or key == INSTALL["plugin_key"] or not isinstance(config, dict):
+        return
+    try:
+        saved = agent.save_config(json.dumps(config))
+    except Exception:  # noqa: BLE001 -- they still apply as read; the save is tried again at the next entry
+        saved = False
+    if saved:
+        RUNTIME.log.write("settings_taken_over", source=key)
+        RUNTIME.notify("Regular", RUNTIME.say("config.taken_over"))
 
 
 def _reason(outcome: submit.Outcome) -> str:

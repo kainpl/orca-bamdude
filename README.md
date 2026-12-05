@@ -10,9 +10,6 @@ its HTTP API.
 **The full guide — installing, creating the API key, connecting and everyday use — is on the documentation site:
 [docs.bamdude.top/addons/orca-bamdude](https://docs.bamdude.top/addons/orca-bamdude/).**
 
-> **Status: beta.** Its releases are pre-releases. It is used in OrcaSlicer on Windows 11; on Linux and macOS only
-> its tests have run.
-
 ## What it does
 
 - **Your farm's printers in OrcaSlicer's device list.** With the BamDude printer agent chosen, the printers your key
@@ -50,10 +47,20 @@ in BamDude's web interface.
 
 ## Installing and updating
 
-Download `orca_bamdude_any.whl` from [Releases](https://github.com/kainpl/orca-bamdude/releases), check it against
-the release's `SHA256SUMS`, and install it in OrcaSlicer: *Plugins → Install local plugin*. An update is the same
-file name: install it over the old one, then activate the plugin again and agree to its permissions — OrcaSlicer
-asks again for every new version. The settings stay.
+**From OrcaSlicer's Plugin Hub.** Signed in to Orca Cloud in OrcaSlicer, *Plugins → Install plugin* opens the
+Plugin Hub in your browser: find OrcaBamDude and subscribe. Back in *Plugins*, click *Refresh* if it is not listed
+yet and tick *Activate*. New versions come through the Plugin Hub.
+
+**From a file.** Download `orca_bamdude_any.whl` from [Releases](https://github.com/kainpl/orca-bamdude/releases),
+check it against the release's `SHA256SUMS`, and install it in OrcaSlicer: *Plugins → Install local plugin*. An
+update is the same file name: install it over the old one, then activate the plugin again.
+
+Either way, OrcaSlicer asks for the plugin's permissions again for every new version. The settings stay.
+
+**Switching between the two.** To OrcaSlicer a file and the Plugin Hub are two installations, each with its own
+settings. Remove one, then install the other: the new one starts with the other's settings — the connection, the
+export and library folders, each printer preset's address — and says so. The history of sends stays with the
+installation that made them.
 
 ### Permissions
 

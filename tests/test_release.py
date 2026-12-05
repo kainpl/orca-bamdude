@@ -68,3 +68,45 @@ def test_the_package_version_is_read_from_the_source():
     from orca_bamdude import __version__
 
     assert release.package_version(ROOT) == __version__
+
+
+# -- Orca Cloud (cloud.orcaslicer.com/wiki, "Publish from GitHub") ------------------------------------------------------
+
+LINK = "https://github.com/kainpl/orca-bamdude/releases/tag/v1.0.0"
+DESCRIPTION = "OrcaBamDude sends sliced plates from OrcaSlicer to a BamDude print farm. " * 3
+
+
+def test_orca_cloud_metadata_carries_the_version_the_notes_and_the_description():
+    meta = release.cloud_metadata("1.0.0", "- One.\n- Two.", DESCRIPTION, "docs/orca-cloud.md", LINK)
+    assert meta == {
+        "version": "1.0.0",
+        "changelog": "- One.\n- Two.",
+        "description": DESCRIPTION,
+        "description_path": "docs/orca-cloud.md",
+    }
+
+
+def test_long_notes_are_cut_at_a_whole_entry_and_link_the_full_notes():
+    notes = "\n".join(f"- Entry {n}: " + "ж" * 300 for n in range(40))
+    text = release.cloud_changelog(notes, LINK)
+    assert len(text.encode("utf-8")) <= release.CLOUD_CHANGELOG_BYTES
+    assert text.endswith(LINK)
+    kept = [line for line in text.splitlines() if line.startswith("- ")]
+    assert kept and all(line in notes.splitlines() for line in kept)  # whole entries only
+
+
+@pytest.mark.parametrize("version", ["1.0.0b1", "1.0.0rc2"])
+def test_orca_cloud_takes_a_stable_version_only(version):
+    with pytest.raises(release.ReleaseError):
+        release.cloud_metadata(version, "- One.", DESCRIPTION, "docs/orca-cloud.md", LINK)
+
+
+@pytest.mark.parametrize("description", ["Too short.", "x" * 10_001])
+def test_a_listing_description_out_of_orca_clouds_bounds_is_refused(description):
+    with pytest.raises(release.ReleaseError):
+        release.cloud_metadata("1.0.0", "- One.", description, "docs/orca-cloud.md", LINK)
+
+
+def test_the_repositorys_listing_description_fits_orca_cloud():
+    text = (ROOT / "docs" / "orca-cloud.md").read_text(encoding="utf-8")
+    assert release.CLOUD_DESCRIPTION_MIN <= len(text) <= release.CLOUD_DESCRIPTION_MAX

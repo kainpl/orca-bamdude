@@ -37,3 +37,25 @@ versions. To release:
 The `Release` workflow then runs the whole CI, checks that the tag, the version and the changelog agree, and
 publishes the wheel with its `SHA256SUMS`. Tags are never moved or deleted: a broken release is followed by the next
 version.
+
+### Orca Cloud's Plugin Hub
+
+A stable release is also published to Orca Cloud, as the same wheel, once the repository is connected to the
+plugin's listing. Orca Cloud takes `X.Y.Z` versions only, so a pre-release never goes there. Its notes are the
+release's, cut to 4000 bytes at a whole entry with a link to the full ones, and `docs/orca-cloud.md` replaces the
+listing's description at every release (100 to 10,000 characters; links written in full).
+
+The listing is created once, by hand, from the first stable release (cloud.orcaslicer.com/wiki, *Create a Plugin*
+and *Publish from GitHub*):
+
+1. At cloud.orcaslicer.com, signed in to the project's Orca Cloud account: *Plugins → Shared → +*.
+2. Upload the release's `orca_bamdude_any.whl`; icon `docs/orca-cloud-icon.png`; name `OrcaBamDude`; the
+   description from `docs/orca-cloud.md`; *Version* the release's; *Min. OrcaSlicer version* `2.5.0`; tags such
+   as `printer, farm, bamdude`; the release's notes as *Changelog*; *Public plugin* on; *Create plugin*. That starts
+   Orca Cloud's automated review, whose result is shown before anything is published.
+3. *Edit plugin → GitHub publishing*: connect `kainpl/orca-bamdude`, copy the *Release workflow URL for this
+   plugin* and store it as the repository variable `ORCACLOUD_PUBLISH_URL`
+   (`gh variable set ORCACLOUD_PUBLISH_URL --repo kainpl/orca-bamdude --body <url>`).
+
+From then on the `Release` workflow publishes every stable version there through GitHub's OIDC token: no secret is
+stored. Without the variable the step is skipped. The icon stays as set in *Edit plugin*.

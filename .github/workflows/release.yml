@@ -8,6 +8,12 @@ name: Release
 # Before anything is published: the whole CI (lint, tests on three OSes, the reproducible wheel), the tag equals
 # `v` + __version__, and CHANGELOG.md has a non-empty `## [<version>]` section, which becomes the release notes.
 # Tags are never moved or deleted: a broken release is followed by the next version, not replaced.
+#
+# A stable version is then published to Orca Cloud's Plugin Hub as well, once this repository is connected to the
+# plugin's listing: the repository variable ORCACLOUD_PUBLISH_URL holds the listing's "Release workflow URL for this
+# plugin" (cloud.orcaslicer.com > Plugins > Shared > the plugin > Edit plugin > GitHub publishing). It uses GitHub
+# OIDC, no secret (cloud.orcaslicer.com/wiki, "Publish from GitHub"). The same wheel, the notes cut to 4000 bytes
+# and docs/orca-cloud.md as the listing description go there. Without the variable the step is skipped.
 on:
   push:
     tags: ["v*"]
@@ -28,6 +34,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write # create the release and attach its files
+      id-token: write # the OIDC token Orca Cloud takes for a stable release
     steps:
       - uses: actions/checkout@v7
         with:
@@ -60,3 +67,26 @@ jobs:
           if [ "$PRERELEASE" = "true" ]; then kind=(--prerelease --latest=false); else kind=(--latest); fi
           gh release create "$GITHUB_REF_NAME" dist/orca_bamdude_any.whl dist/SHA256SUMS \
             --verify-tag --title "$TITLE" --notes-file dist/notes.md "${kind[@]}"
+      - name: Publish to Orca Cloud
+        if: steps.prep.outputs.prerelease == 'false' && vars.ORCACLOUD_PUBLISH_URL != ''
+        env:
+          PUBLISH_URL: ${{ vars.ORCACLOUD_PUBLISH_URL }}
+          LINK: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          python tools/release.py orcacloud --notes dist/notes.md --description docs/orca-cloud.md \
+            --link "$LINK" > dist/orcacloud.json
+          oidc_token="$(curl -sS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=orcacloud" | jq -r .value)"
+          # --form-string: -F would read a ";" in the notes as the start of its own options.
+          status="$(curl -sS -o response.json -w '%{http_code}' \
+            -H "Authorization: Bearer $oidc_token" \
+            --form-string "metadata=$(cat dist/orcacloud.json)" \
+            -F "files=@dist/orca_bamdude_any.whl" \
+            "$PUBLISH_URL")"
+          if [ "$status" != "201" ]; then
+            # Only the error: the rest of the answer holds the automated check, for the listing's owner (wiki).
+            echo "::error::Orca Cloud did not publish: HTTP $status $(jq -r '.error // empty' response.json)"
+            exit 1
+          fi
+          jq -c --arg status "$status" '{status: $status, version, level: .security.level}' response.json

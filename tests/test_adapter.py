@@ -102,6 +102,98 @@ def test_storage_is_the_derived_folder_and_on_load_completes_the_marker(host):
     assert state["load_marker"]["id"] == module.RUNTIME.load_id
 
 
+# -- an installation from Orca Cloud's Plugin Hub ----------------------------------------------------------------------
+
+CLOUD_KEY = "11111111-2222-3333-4444-555555555555"
+LOCAL_KEY = "orca_bamdude_any"
+OTHER = {"server_url": "https://other.example", "api_key": "bd_other_SENTINEL"}
+
+
+@pytest.fixture
+def cloud(tmp_path):
+    host = Host(tmp_path / "data", key=CLOUD_KEY, cloud_user="42")
+    host.install()
+    yield host
+    host.close()
+
+
+def test_install_facts_know_a_local_wheel_and_a_plugin_hub_install(host):
+    assert host.load()
+    module, root = adapter(host), os.path.abspath(os.path.join(os.sep, "Orca"))
+    local = os.path.join(root, "orca_plugins", "orca_bamdude_any.whl", "__whl_extracted__", "orca_bamdude", "x.py")
+    hub = os.path.join(
+        root, "orca_plugins", "_subscribed", "42", CLOUD_KEY, "__whl_extracted__", "orca_bamdude", "x.py"
+    )
+    stray = os.path.join(root, "elsewhere", "_subscribed", "42", CLOUD_KEY, "__whl_extracted__", "orca_bamdude", "x.py")
+    assert module.install_facts(local) == {"data_dir": root, "plugin_key": "orca_bamdude_any", "cloud_user": None}
+    assert module.install_facts(hub) == {"data_dir": root, "plugin_key": CLOUD_KEY, "cloud_user": "42"}
+    assert module.install_facts(stray) == {"data_dir": None, "plugin_key": None, "cloud_user": None}
+    facts = module.install_facts(hub)
+    assert module.storage_path(facts) == os.path.join(
+        root, "orca_plugins", "plugin_data", "_subscribed", "42", CLOUD_KEY
+    )
+
+
+def test_a_plugin_hub_install_reads_its_settings_and_keeps_its_state_in_its_storage(cloud):
+    cloud.write_base(AGENT, BASE)
+    assert cloud.load()
+    assert "https://farm.example" in cloud.requests[0]["network"]
+    assert adapter(cloud).RUNTIME.storage == str(cloud.storage_dir)
+    assert "state.json" in storage_files(cloud)
+    assert ui_entry(cloud).connection.base_url == "https://farm.example"
+
+
+def test_an_install_without_settings_takes_over_the_other_installations_once(cloud):
+    cloud.write_base(AGENT, BASE, key=LOCAL_KEY)
+    assert cloud.load()
+    assert "https://farm.example" in cloud.requests[0]["network"]  # asked for at this very load
+    assert ui_entry(cloud).connection.base_url == "https://farm.example"
+    assert cloud.read_base(AGENT) == BASE  # saved as this installation's own
+    assert wait_for(lambda: cloud.notifications)
+    assert len(cloud.notifications) == 1 and "other installation" in cloud.notifications[0]["text"]
+    ui_entry(cloud)
+    time.sleep(0.1)
+    assert len(cloud.notifications) == 1
+
+
+def test_its_own_settings_win_over_the_other_installations(cloud):
+    cloud.write_base(AGENT, OTHER, key=LOCAL_KEY, version="9.0.0")
+    cloud.write_base(AGENT, BASE)
+    assert cloud.load()
+    assert ui_entry(cloud).connection.base_url == "https://farm.example"
+    assert cloud.read_base(AGENT, key=LOCAL_KEY) == OTHER and not cloud.notifications
+
+
+def test_of_several_other_installations_the_newest_plugin_version_is_taken(cloud):
+    cloud.write_base(AGENT, BASE, key="orca_bamdude_newer_any", version="1.0.0")
+    cloud.write_base(AGENT, OTHER, key=LOCAL_KEY, version="0.9.0")
+    assert cloud.load()
+    assert ui_entry(cloud).connection.base_url == "https://farm.example"
+
+
+def test_another_installations_entry_without_an_address_is_not_taken(cloud):
+    cloud.write_base(AGENT, {"api_key": KEY}, key=LOCAL_KEY)
+    assert cloud.load()
+    ui_entry(cloud)
+    assert cloud.read_base(AGENT) is None and not cloud.notifications
+
+
+def test_a_preset_override_saved_by_the_other_installation_still_applies(cloud):
+    cloud.write_base(AGENT, BASE)
+    cloud.set_override(AGENT, {"server_url": "https://farm.example:8443/lan"}, key=LOCAL_KEY)
+    assert cloud.load()
+    snap = ui_entry(cloud)
+    assert snap.source == "preset" and snap.effective.server_url == "https://farm.example:8443/lan"
+
+
+def test_this_installations_preset_override_wins_over_the_other_ones(cloud):
+    cloud.write_base(AGENT, BASE)
+    cloud.set_override(AGENT, {"server_url": "https://other.example"}, key=LOCAL_KEY)
+    cloud.set_override(AGENT, {"server_url": "https://farm.example:8443/lan"})
+    assert cloud.load()
+    assert ui_entry(cloud).effective.server_url == "https://farm.example:8443/lan"
+
+
 def test_on_load_reads_no_preset_and_the_first_ui_entry_takes_the_snapshot(host):
     # H1 review R3: on_load runs on OrcaSlicer's load thread; the live preset bundle is read on the UI thread only.
     host.write_base(AGENT, BASE)
@@ -150,7 +242,7 @@ def test_an_override_that_cannot_be_read_never_falls_back_to_base(host, kind):
     assert snap.connection is None and snap.blocked == "problem"
 
 
-def test_an_empty_envelope_and_another_plugins_entry_are_no_override(host):
+def test_an_empty_envelope_and_an_entry_naming_no_server_are_no_override(host):
     host.write_base(AGENT, BASE)
     assert host.load()
     host.preset_raw = json.dumps([{"capability": AGENT, "plugin_key": "someone_else", "cap_config": {}}])

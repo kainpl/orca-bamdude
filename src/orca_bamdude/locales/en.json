@@ -298,7 +298,8 @@
     "read_only": "This preset cannot be changed here.",
     "invalid_url": "Enter an http:// or https:// address.",
     "invalid_ca": "Paste the certificate as PEM text (-----BEGIN CERTIFICATE-----).",
-    "held_note": "OrcaSlicer was not asked yet for an address the plugin needs. Saving here does not ask; use \"Ask at the next start\" in the BamDude tab."
+    "held_note": "OrcaSlicer was not asked yet for an address the plugin needs. Saving here does not ask; use \"Ask at the next start\" in the BamDude tab.",
+    "taken_over": "BamDude: the settings of this plugin's other installation (a local wheel or the Plugin Hub) are now this installation's too. Check them in the BamDude tab."
   },
   "track": {
     "queued": "{file}: in the queue ({count}).",
