@@ -63,6 +63,8 @@ def test_the_config_page_follows_the_context_the_bridge_sends_after_save_or_rest
     )
     assert result["displayed"]["url"] == ("" if initial_override else override["server_url"])
     assert result["outbound"][-1]["__orca"] == ("restore" if initial_override else "save")
+    # The preset's certificate field says when it is needed, as the tab's does.
+    assert result["displayed"]["caHint"] == i18n.say("en", "config.ca_hint")
 
 
 def _cells(age_seconds=0, **changes):
@@ -152,3 +154,101 @@ def test_send_to_does_not_read_the_farm_again_once_it_knows_the_printers():
     result = _page([{"message": fleet}, {"click": "list-files"}], ["target"])
     assert result["read"]["target"]["values"] == ["printer:1", "auto"]
     assert {"op": "refresh"} not in result["outbound"]
+
+
+# -- the connection form: the key is a field, the certificate is explained ------------------------------------------
+
+
+def _state(**settings):
+    base = {"server_url": "http://127.0.0.1:8000", "api_key_set": False, "ca_pem": "", "headers": []}
+    base.update(settings)
+    return {"kind": "state", "held": [], "settings": base}
+
+
+def _saved_edit(outbound):
+    saves = [m for m in outbound if m.get("op") == "save_settings"]
+    assert len(saves) == 1
+    return saves[0]["edit"]
+
+
+def test_the_key_field_is_always_there_and_says_what_pasting_does():
+    # A person who found "A key is saved" could not see how to change it: the field hid behind a select's
+    # "Keep the saved key". The field is shown, and its hint says that pasting replaces the saved key.
+    read = _page([{"message": _state(api_key_set=True)}], ["key", "key-state", "key-remove"])["read"]
+    assert read["key"]["hidden"] is False
+    assert read["key"]["placeholder"] == _say("tab.api_key_placeholder_set")
+    assert read["key-state"]["texts"] == [_say("tab.api_key_set")]
+    assert read["key-remove"]["hidden"] is False
+
+
+def test_with_no_key_saved_there_is_nothing_to_remove():
+    read = _page([{"message": _state()}], ["key", "key-state", "key-remove"])["read"]
+    assert read["key"]["placeholder"] == _say("tab.api_key_placeholder_unset")
+    assert read["key-state"]["texts"] == [_say("tab.api_key_unset")]
+    assert read["key-remove"]["hidden"] is True
+
+
+def test_a_pasted_key_replaces_the_saved_one():
+    steps = [{"message": _state(api_key_set=True)}, {"set": "key", "value": " bd_test_key "}, {"click": "save"}]
+    result = _page(steps, ["key"])
+    assert _saved_edit(result["outbound"])["api_key"] == {"action": "replace", "value": "bd_test_key"}
+    assert result["read"]["key"]["value"] == ""  # the key does not stay in the page
+
+
+def test_saving_with_the_field_empty_keeps_the_saved_key():
+    steps = [{"message": _state(api_key_set=True)}, {"click": "save"}]
+    assert _saved_edit(_page(steps, [])["outbound"])["api_key"] == {"action": "keep"}
+
+
+def test_remove_then_save_clears_the_key_and_keep_it_undoes_the_remove():
+    removed = _page(
+        [{"message": _state(api_key_set=True)}, {"click": "key-remove"}, {"click": "save"}], ["key-state", "key-remove"]
+    )
+    assert _saved_edit(removed["outbound"])["api_key"] == {"action": "clear"}
+    undone = _page(
+        [{"message": _state(api_key_set=True)}, {"click": "key-remove"}, {"click": "key-remove"}, {"click": "save"}],
+        ["key-state"],
+    )
+    assert _saved_edit(undone["outbound"])["api_key"] == {"action": "keep"}
+    assert undone["read"]["key-state"]["texts"] == [_say("tab.api_key_set")]
+
+
+def test_the_remove_is_announced_before_it_is_saved():
+    read = _page([{"message": _state(api_key_set=True)}, {"click": "key-remove"}], ["key-state", "key-remove"])["read"]
+    assert read["key-state"]["texts"] == [_say("tab.api_key_removing")]
+    assert read["key-remove"]["texts"] == [_say("tab.key_keep")]
+
+
+@pytest.mark.parametrize(
+    "settings, shown",
+    [({}, False), ({"ca_pem": "-----BEGIN CERTIFICATE-----"}, True), ({"headers": [{"name": "X-A"}]}, True)],
+)
+def test_the_advanced_settings_open_only_when_something_is_set_in_them(settings, shown):
+    # The certificate field puzzled a person with a plain http server: it now sits under "Advanced", with its hint.
+    read = _page([{"message": _state(**settings)}], ["advanced", "ca-hint"])["read"]
+    assert read["advanced"]["open"] is shown
+    assert read["ca-hint"]["texts"] == [_say("tab.ca_hint")]
+
+
+@pytest.mark.parametrize(
+    "url, ca, warned",
+    [
+        ("http://127.0.0.1:8000", "-----BEGIN CERTIFICATE-----", True),
+        ("HTTP://127.0.0.1", "-----BEGIN CERTIFICATE-----", True),
+        ("https://farm.example", "-----BEGIN CERTIFICATE-----", False),
+        ("http://127.0.0.1:8000", "", False),
+    ],
+)
+def test_a_certificate_beside_an_http_address_is_explained(url, ca, warned):
+    read = _page([{"message": _state(server_url=url, ca_pem=ca)}], ["ca-http"])["read"]
+    assert read["ca-http"]["hidden"] is (not warned)
+    assert read["ca-http"]["texts"] == [_say("tab.ca_http")]
+
+
+def test_the_certificate_note_follows_what_is_typed():
+    steps = [{"message": _state(server_url="https://farm.example", ca_pem="-----BEGIN CERTIFICATE-----")}]
+    assert _page(steps, ["ca-http"])["read"]["ca-http"]["hidden"] is True
+    typed = steps + [{"set": "url", "value": "http://127.0.0.1:8000"}]
+    assert _page(typed, ["ca-http"])["read"]["ca-http"]["hidden"] is False
+    cleared = typed + [{"set": "ca", "value": ""}]
+    assert _page(cleared, ["ca-http"])["read"]["ca-http"]["hidden"] is True

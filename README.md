@@ -7,6 +7,9 @@ its HTTP API.
 
 [Українською](README.uk.md)
 
+**The full guide — installing, creating the API key, connecting and everyday use — is on the documentation site:
+[docs.bamdude.top/addons/orca-bamdude](https://docs.bamdude.top/addons/orca-bamdude/).**
+
 > **Status: not released yet.** The plugin is written and tested against a model of OrcaSlicer 2.5.0-rc; the
 > acceptance run in the real OrcaSlicer is still to come. It needs a BamDude version with the slicer connector, which
 > is not released yet either.
@@ -70,16 +73,22 @@ of OrcaSlicer.
 
 ## Setting up
 
-1. Open the **BamDude** tab, enter the server address and the API key, and save. For a server with a self-signed
-   certificate, paste its CA certificate as **PEM text** — never a file path. Certificate checks are never switched
-   off.
-2. **Check the connection** in the tab: it goes step by step and says what is missing.
-3. In your printer preset choose *Printer Agent → BamDude*, then pick a farm printer on the Device tab. The first time,
+1. Create a key in BamDude: *Settings → API Keys → Create Key*, with **Read Status**, **Manage Queue** and **Manage
+   Library**.
+2. Open the **BamDude** tab, enter the server address as you open BamDude in a browser, port included, paste the key
+   into the key field, and save. A saved key is never shown: a key pasted into the field replaces it, an empty field
+   keeps it, and *Remove the saved key* removes it. **Advanced** is only for an `https://` server with a self-signed
+   certificate — paste its CA certificate as **PEM text**, never a file path; certificate checks are never switched
+   off — or a proxy that needs headers of its own. A plain `http://` address needs neither. After a new address,
+   restart OrcaSlicer and allow it.
+3. **Check the connection** in the tab: it goes step by step and says what is missing.
+4. In your printer preset choose *Printer Agent → BamDude*, then pick a farm printer on the Device tab. The first time,
    OrcaSlicer asks for an access code: any code will do — the farm's API key is what counts.
 
 **The API key is stored in plain text** in OrcaSlicer's plugin configuration file (`orca_plugins/config.json` in
 OrcaSlicer's data folder), as OrcaSlicer stores every plugin's settings. Once saved it is never shown in the tab, and
-it is sent nowhere but to your server.
+it is sent nowhere but to your server. The file is OrcaSlicer's, not the plugin's: clearing the plugin's data or
+reinstalling it keeps the address, the key and the certificate.
 
 ### Another address for one printer preset
 

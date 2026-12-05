@@ -1,5 +1,20 @@
 # Changelog
 
+## [Unreleased]
+
+- **The API key is a field you can see.** The tab hid the key behind a list whose first choice was "Keep the saved
+  key", so a person who found "A key is saved" did not know how to change it. The field is always there now: a key
+  pasted into it replaces the saved one on Save, an empty field keeps it, and *Remove the saved key* removes it on
+  Save. With no key saved, the tab says where to create one in BamDude and which rights to tick.
+- **The certificate field says when it is needed.** The certificate authority and the proxy headers moved under
+  **Advanced**, which opens by itself only when one of them is set, each with a line on when it is needed: the
+  certificate only for an `https://` address with a certificate the system does not trust, the headers only for a
+  proxy that asks for its own. A certificate kept beside an `http://` address is pointed out, since only a printer
+  preset with an `https://` address can use it. The preset's own certificate field says the same.
+- The server address field says to enter the address as BamDude opens in a browser, port included. The README points
+  to the full guide on the documentation site, and says that clearing the plugin's data keeps its settings, which live
+  in OrcaSlicer's own plugin configuration file.
+
 ## [1.0.0b1] - 2026-11-08
 
 The first pre-release: OrcaBamDude sends plates from OrcaSlicer 2.5.0-rc to a BamDude farm and shows its printers. It

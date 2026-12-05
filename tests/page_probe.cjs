@@ -32,7 +32,8 @@ if (input.mode === 'config') {
   // PluginsConfigDialog.ApplyCapabilityConfig sends this after saving/removing the override.
   for (const cb of listeners.message || []) cb({data:{__orca:'config', config:input.next,
     context:{scope:'preset', readOnly:false, hasPresetOverride:!input.initialOverride}}});
-  const displayed = {url:element('url').value, note:element('from-tab').textContent};
+  const displayed = {url:element('url').value, note:element('from-tab').textContent,
+    caHint:element('ca-hint').textContent};
   element('save').onclick();
   process.stdout.write(JSON.stringify({displayed, outbound}));
 } else if (input.mode === 'page') {
@@ -42,10 +43,18 @@ if (input.mode === 'config') {
   for (const step of input.steps) {
     if (step.message) receivePage(step.message);
     else if (step.click) element(step.click).onclick();
+    else if (step.set) {  // the person types into a field
+      element(step.set).value = step.value;
+      if (element(step.set).oninput) element(step.set).oninput();
+    }
   }
   const texts = e => [e.textContent, ...e.children.flatMap(texts)].filter(Boolean);
   const read = {};
-  for (const id of input.read) read[id] = {texts: texts(element(id)), values: element(id).children.map(c => c.value)};
+  for (const id of input.read) {
+    const e = element(id);
+    read[id] = {texts: texts(e), values: e.children.map(c => c.value), hidden: e.hidden, open: !!e.open,
+      placeholder: e.placeholder || '', value: e.value};
+  }
   process.stdout.write(JSON.stringify({read, outbound}));
 } else {
   global.orca = {postMessage:m=>outbound.push(m), onMessage:callback=>global.receivePage=callback};

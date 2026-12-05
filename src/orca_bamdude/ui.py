@@ -46,13 +46,20 @@ KEYS = (
     "tab.settings",
     "tab.server_url",
     "tab.api_key",
+    "tab.url_hint",
     "tab.api_key_set",
     "tab.api_key_unset",
-    "tab.keep",
-    "tab.replace",
-    "tab.clear",
+    "tab.api_key_removing",
+    "tab.api_key_placeholder_set",
+    "tab.api_key_placeholder_unset",
+    "tab.key_remove",
+    "tab.key_keep",
+    "tab.advanced",
     "tab.ca_pem",
+    "tab.ca_hint",
+    "tab.ca_http",
     "tab.headers",
+    "tab.headers_hint",
     "tab.header_name",
     "tab.header_value",
     "tab.header_kept",
@@ -149,17 +156,21 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 table{border-collapse:collapse;width:100%} th,td{text-align:left;padding:4px 6px;border-bottom:1px solid var(--line)} th{color:var(--muted);font-weight:600}
 .muted{color:var(--muted)} .warn{color:var(--warn)} .bad{color:var(--bad)} .ok{color:var(--ok)} .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap} .row input[type=text],.row input[type=password]{flex:1;width:auto;min-width:120px}
 img.shot{max-width:100%;border-radius:4px;margin-top:8px}
+details{margin:10px 0 6px} summary{cursor:pointer;color:var(--muted)} p.hint{margin:2px 0 4px;font-size:12px}
 </style></head>
 <body>
 <h1 id="title"></h1><p id="source" class="muted"></p><div id="notices"></div>
 <section id="held-box" hidden><p id="held" class="warn"></p><button id="ask-again"></button></section>
 <section><h2 id="h-settings"></h2>
-<label id="l-url" for="url"></label><input id="url" type="text" autocomplete="off">
-<label id="l-key"></label><p id="key-state" class="muted"></p>
-<div class="row"><select id="key-action"></select><input id="key" type="password" autocomplete="off"></div>
-<label id="l-ca" for="ca"></label><textarea id="ca" spellcheck="false"></textarea>
-<label id="l-headers"></label><div id="headers"></div><button id="add-header"></button>
+<label id="l-url" for="url"></label><input id="url" type="text" autocomplete="off"><p id="url-hint" class="muted hint"></p>
+<label id="l-key" for="key"></label><p id="key-state" class="muted hint"></p>
+<div class="row"><input id="key" type="password" autocomplete="off"><button id="key-remove" hidden></button></div>
 <label id="l-export" for="export"></label><input id="export" type="text" autocomplete="off">
+<details id="advanced"><summary id="advanced-summary"></summary>
+<label id="l-ca" for="ca"></label><p id="ca-hint" class="muted hint"></p><textarea id="ca" spellcheck="false"></textarea>
+<p id="ca-http" class="warn hint" hidden></p>
+<label id="l-headers"></label><p id="headers-hint" class="muted hint"></p><div id="headers"></div><button id="add-header"></button>
+</details>
 <p id="override" class="muted" hidden></p><p id="ignored" class="warn" hidden></p>
 <button id="save" class="primary"></button> <span id="saved" class="muted"></span>
 </section>
@@ -177,7 +188,7 @@ img.shot{max-width:100%;border-radius:4px;margin-top:8px}
 <script>
 "use strict";
 var T = /*T*/, RIGHTS = /*RIGHTS*/;
-var state = {settings: null, headers: [], printers: []};
+var state = {settings: null, headers: [], printers: [], keyRemove: false};
 function t(key) { return Object.prototype.hasOwnProperty.call(T, key) ? T[key] : key; }
 function send(message) { if (window.orca && window.orca.postMessage) { window.orca.postMessage(message); } }
 function el(id) { return document.getElementById(id); }
@@ -189,13 +200,13 @@ function button(label, onclick) { var b = node("button", label); b.onclick = onc
 function labels() {
   text("title", t("tab.title")); text("h-settings", t("tab.settings")); text("l-url", t("tab.server_url"));
   text("l-key", t("tab.api_key")); text("l-ca", t("tab.ca_pem")); text("l-headers", t("tab.headers"));
+  text("url-hint", t("tab.url_hint")); text("advanced-summary", t("tab.advanced")); text("ca-hint", t("tab.ca_hint"));
+  text("ca-http", t("tab.ca_http")); text("headers-hint", t("tab.headers_hint"));
   text("add-header", t("tab.add_header")); text("l-export", t("tab.export_dir")); text("save", t("tab.save"));
   text("h-check", t("tab.check")); text("check", t("tab.check")); text("h-fleet", t("tab.fleet"));
   text("l-live", t("tab.live")); text("refresh", t("tab.refresh")); text("h-exports", t("tab.exports"));
   text("list-files", t("tab.list_files")); text("l-send-to", t("tab.send_to")); text("h-history", t("tab.history"));
   text("reload-history", t("tab.reload_history")); text("open-bamdude", t("tab.open_bamdude")); text("ask-again", t("tab.ask_again"));
-  var actions = el("key-action");
-  ["keep", "replace", "clear"].forEach(function (a) { var o = node("option", t("tab." + a)); o.value = a; actions.appendChild(o); });
   var head = el("fleet-head");
   ["name", "model", "state", "progress", "remaining"].forEach(function (c) { head.appendChild(node("th", t("tab.col_" + c))); });
   head.appendChild(node("th", ""));
@@ -231,8 +242,11 @@ function showState(s) {
   el("url").disabled = readOnly.indexOf("server_url") >= 0; el("ca").disabled = readOnly.indexOf("ca_pem") >= 0;
   el("override").hidden = readOnly.length === 0; text("override", t("tab.override_note").replace("{name}", v.preset_name || ""));
   el("ignored").hidden = !(v.ignored && v.ignored.length); text("ignored", t("tab.ignored_note").replace("{fields}", (v.ignored || []).join(", ")));
-  text("key-state", v.api_key_set ? t("tab.api_key_set") : t("tab.api_key_unset"));
-  el("key-action").value = v.api_key_set ? "keep" : "replace"; keyField();
+  el("key").placeholder = t(v.api_key_set ? "tab.api_key_placeholder_set" : "tab.api_key_placeholder_unset");
+  keyState();
+  // Open "Advanced" when something is set in it; never close it under the person's hands.
+  if (v.ca_pem || (v.headers && v.headers.length)) { el("advanced").open = true; }
+  caNote();
   state.headers = (v.headers || []).map(function (h) { return {name: h.name, action: "keep"}; });
   drawHeaders();
   var notices = el("notices"); clear(notices);
@@ -244,7 +258,17 @@ function showState(s) {
   if (s.saved) { text("saved", s.recorded === false ? t("tab.not_recorded") : t("tab.saved")); }
 }
 
-function keyField() { el("key").hidden = el("key-action").value !== "replace"; }
+// The key is a field: a pasted key replaces the saved one, an empty field keeps it, "Remove" marks it for the save.
+function keyState() {
+  var set = !!(state.settings && state.settings.api_key_set);
+  if (!set) { state.keyRemove = false; }
+  text("key-state", t(!set ? "tab.api_key_unset" : state.keyRemove ? "tab.api_key_removing" : "tab.api_key_set"));
+  text("key-remove", t(state.keyRemove ? "tab.key_keep" : "tab.key_remove"));
+  el("key-remove").hidden = !set;
+}
+
+// An http address uses no certificate; one stored beside it serves only a preset with an https address.
+function caNote() { el("ca-http").hidden = !(/^http:/i.test(el("url").value.trim()) &&el("ca").value.trim()); }
 
 function drawHeaders() {
   var box = el("headers"); clear(box);
@@ -264,8 +288,9 @@ function save() {
   var edit = {server_url: el("url").value, ca_pem: el("ca").value, export_dir: el("export").value,
     headers: state.headers.filter(function (h) { return h.name; }).map(function (h) {
       return h.action === "keep" ? {name: h.name, action: "keep"} : {name: h.name, value: h.value || ""}; })};
-  var action = el("key-action").value;
-  edit.api_key = action === "replace" ? {action: "replace", value: el("key").value} : {action: action};
+  var key = el("key").value.trim();
+  edit.api_key = key ? {action: "replace", value: key} : {action: state.keyRemove ? "clear" : "keep"};
+  state.keyRemove = false;
   var readOnly = (state.settings && state.settings.read_only) || [];
   readOnly.forEach(function (f) { delete edit[f]; });
   el("key").value = ""; text("saved", "");
@@ -367,7 +392,8 @@ function receive(m) {
 
 labels();
 el("save").onclick = save;
-el("key-action").onchange = keyField;
+el("key-remove").onclick = function () { state.keyRemove = !state.keyRemove; keyState(); };
+el("url").oninput = caNote; el("ca").oninput = caNote;
 el("add-header").onclick = function () { state.headers.push({name: "", action: "replace", value: ""}); drawHeaders(); };
 el("check").onclick = function () { clear(el("steps")); send({op: "test"}); };
 el("live").onchange = function () { send({op: "live", on: el("live").checked}); };
@@ -399,6 +425,7 @@ CONFIG_KEYS = (
     "config.preset_note",
     "config.server_url",
     "config.ca_pem",
+    "config.ca_hint",
     "config.from_tab",
     "config.save",
     "config.restore",
@@ -432,7 +459,7 @@ textarea{min-height:90px;font-family:ui-monospace,monospace} button{font:inherit
 <div id="editor" hidden>
 <h3 id="heading"></h3><p id="preset-note" class="muted"></p>
 <label id="l-url" for="url"></label><input id="url" type="text" autocomplete="off">
-<label id="l-ca" for="ca"></label><textarea id="ca" spellcheck="false"></textarea>
+<label id="l-ca" for="ca"></label><p id="ca-hint" class="muted"></p><textarea id="ca" spellcheck="false"></textarea>
 <p id="from-tab" class="muted"></p><p id="problem" class="warn"></p><p id="held" class="warn" hidden></p>
 <button id="save"></button><button id="restore"></button> <span id="saved" class="muted"></span>
 </div>
@@ -458,6 +485,7 @@ if (context.scope !== "preset") {
   el("editor").hidden = false;
   el("heading").textContent = t("config.preset_heading"); el("preset-note").textContent = t("config.preset_note");
   el("l-url").textContent = t("config.server_url"); el("l-ca").textContent = t("config.ca_pem");
+  el("ca-hint").textContent = t("config.ca_hint");
   el("save").textContent = t("config.save"); el("restore").textContent = t("config.restore");
   el("held").hidden = !STATE.held; el("held").textContent = t("config.held_note");
   var shown = function (config) {
