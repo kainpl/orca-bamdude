@@ -206,8 +206,12 @@ def _reason(outcome: submit.Outcome) -> str:
 
 def announce(outcome: submit.Outcome, name: str, target_name: str) -> None:
     """The send's own notification (§6.2 step 11, §9.4): Orca's dialog says nothing true about a farm."""
-    if outcome.result == "accepted" and outcome.code in ("queued", "library"):
-        key, level = f"send.{outcome.code}", "Regular"
+    folder = None
+    if outcome.result == "accepted" and outcome.code == "library":
+        key, folder = submit.library_notice(outcome.answer)
+        level = "Warning" if key == "send.library_fallback" else "Regular"
+    elif outcome.result == "accepted" and outcome.code == "queued":
+        key, level = "send.queued", "Regular"
     elif outcome.result == "accepted":
         key, level = "send.partial", "Warning"
     elif outcome.result == "cancelled":
@@ -217,6 +221,7 @@ def announce(outcome: submit.Outcome, name: str, target_name: str) -> None:
     else:
         key, level = "send.refused", "Warning"
     text = RUNTIME.say(key).replace("{file}", name).replace("{target}", target_name)
+    text = text.replace("{folder}", folder or RUNTIME.say("send.root"))
     RUNTIME.notify(level, text.replace("{reason}", _reason(outcome)))
     if outcome.result in ("accepted", "unknown"):
         RUNTIME.track()  # its milestones are followed from now on (§9)

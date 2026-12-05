@@ -65,7 +65,11 @@
     "cancelled": "Sending {file} was cancelled. Nothing new was queued.",
     "refused": "BamDude did not take {file}: {reason}",
     "confirmed": "BamDude confirmed {file}: it is in the queue.",
-    "not_received": "BamDude never received {file}, so nothing was queued. The BamDude tab's history can send it again."
+    "not_received": "BamDude never received {file}, so nothing was queued. The BamDude tab's history can send it again.",
+    "library_folder": "{file} is in the BamDude library, in {folder}. Nothing was queued.",
+    "library_fallback": "{file} is in the root of the BamDude library: the chosen folder could not take it (deleted, no longer yours, or a read-only share). Nothing was queued.",
+    "library_already": "{file} was already in the BamDude library, in {folder}, and stays there. Nothing was queued.",
+    "root": "its root"
   },
   "reason": {
     "generic": "the request was refused ({code}).",

@@ -202,6 +202,7 @@ class Choice:
     copies: int = 1
     filament: dict = field(default_factory=lambda: {"mode": "auto"})
     options: dict | None = None
+    folder_id: int | None = None  # the library folder the file goes into (None: the root)
 
 
 @dataclass(frozen=True)
@@ -238,6 +239,20 @@ class UploadGate:
             yield True
         finally:
             self._lock.release()
+
+
+def library_notice(answer) -> tuple[str, str | None]:
+    """Which notice a file put in the library gets, and the folder it names (None: the root) -- from the
+    server's upload answer, which says where the file IS: a file already in the library stays where it was, and
+    a folder that could not take it left the file in the root."""
+    answer = answer if isinstance(answer, dict) else {}
+    path = answer.get("folder_path")
+    path = path if isinstance(path, str) and path else None
+    if answer.get("outcome") in ("deduped", "restored"):
+        return "send.library_already", path
+    if answer.get("folder_fallback"):
+        return "send.library_fallback", None
+    return ("send.library_folder", path) if path else ("send.library", None)
 
 
 def _refused(code: str, message: str = "", **kwargs) -> Outcome:
@@ -429,6 +444,8 @@ def _staged(request, staged, client, capabilities, journal, gate, cancel, choose
                 staged.path,
                 staged.filename,
                 staged.size,
+                # Only to a server that files into folders: an older one would ignore it and use the root.
+                folder_id=choice.folder_id if capabilities.allows("library_folders") else None,
                 progress=lambda sent, total: report("uploading", int(sent * 100 / total) if total else 100),
                 cancelled=cancel.is_set,
             )
@@ -447,7 +464,7 @@ def _staged(request, staged, client, capabilities, journal, gate, cancel, choose
         return finished("refused", "hash_mismatch")
     if choice.action == "library_only":
         note(phase="upload_only", library_file_id=file_id)
-        return Outcome("accepted", "library", operation_id=operation_id, library_file_id=file_id)
+        return Outcome("accepted", "library", operation_id=operation_id, library_file_id=file_id, answer=answer)
     note(phase="uploaded", library_file_id=file_id)
     if cancel.is_set():
         return finished("cancelled", "cancelled", library_file_id=file_id)

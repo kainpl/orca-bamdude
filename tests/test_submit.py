@@ -18,6 +18,7 @@ from orca_bamdude.submit import (
     Request,
     Target,
     UploadGate,
+    library_notice,
     options_from_params,
     send,
 )
@@ -48,19 +49,22 @@ def _project(tmp_path, plates=(1,), name="part.gcode.3mf"):
 class Client:
     """Scripted answers; ``calls`` is what was sent, in order."""
 
-    def __init__(self, *, upload=None, submit=None, gets=()):
+    def __init__(self, *, upload=None, submit=None, gets=(), extra=None):
         self.calls = []
+        self.folder_ids = []
+        self._extra = extra or {}
         self._upload = upload
         self._submit = submit
         self._gets = list(gets)
         self.during_upload = None
 
-    def upload(self, file_path, filename, size, *, progress=None, cancelled=None):
+    def upload(self, file_path, filename, size, *, folder_id=None, progress=None, cancelled=None):
         with open(file_path, "rb") as handle:
             import hashlib
 
             digest = hashlib.sha256(handle.read()).hexdigest()
         self.calls.append(("upload", filename, size))
+        self.folder_ids.append(folder_id)
         if self.during_upload is not None:
             self.during_upload()
         if cancelled is not None and cancelled():
@@ -69,7 +73,7 @@ class Client:
             progress(size, size)
         if isinstance(self._upload, Exception):
             raise self._upload
-        return self._upload or {"id": 41, "file_hash": digest}
+        return self._upload or {"id": 41, "file_hash": digest, **self._extra}
 
     def submit(self, body):
         self.calls.append(("submit", body))
@@ -575,3 +579,82 @@ def test_a_full_disk_before_the_upload_sends_nothing(tmp_path, env, monkeypatch)
     client = Client()
     outcome = env.run(_print(tmp_path), client)
     assert outcome.result == "refused" and outcome.code == "journal" and client.calls == []
+
+
+# -- the library folder (the folder travels with the choice; the notice names where the file is) ---------------------
+
+FOLDERS = Capabilities(
+    server_id=CAPS.server_id,
+    storage_epoch=CAPS.storage_epoch,
+    actor_id=CAPS.actor_id,
+    server_version=CAPS.server_version,
+    enabled=True,
+    features={**CAPS.features, "library_folders": True},
+    limits=CAPS.limits,
+)
+
+
+def test_the_chosen_folder_goes_with_the_upload_to_a_server_that_files_into_folders(tmp_path, env):
+    client = Client()
+
+    outcome = env.run(_print(tmp_path), client, caps=FOLDERS, choose=lambda o: Choice("library_only", (), folder_id=12))
+
+    assert outcome.result == "accepted" and client.folder_ids == [12]
+
+
+def test_a_server_that_does_not_file_into_folders_is_sent_no_folder(tmp_path, env):
+    client = Client()
+
+    env.run(_print(tmp_path), client, choose=lambda o: Choice("library_only", (), folder_id=12))
+
+    assert client.folder_ids == [None]
+
+
+def test_a_queued_file_goes_into_the_chosen_folder_too(tmp_path, env):
+    client = Client()
+
+    env.run(_print(tmp_path), client, caps=FOLDERS, choose=lambda o: Choice("queue_asap", o.proposed, folder_id=5))
+
+    assert client.folder_ids == [5]
+
+
+def test_the_library_outcome_carries_the_servers_answer(tmp_path, env):
+    client = Client(extra={"folder_id": 12, "folder_path": "Clients / Acme", "folder_fallback": None})
+
+    outcome = env.run(_print(tmp_path), client, caps=FOLDERS, choose=lambda o: Choice("library_only", (), folder_id=12))
+
+    assert outcome.answer["folder_path"] == "Clients / Acme" and outcome.answer["id"] == 41
+
+
+@pytest.mark.parametrize(
+    "answer, notice",
+    [
+        (None, ("send.library", None)),
+        (
+            {"outcome": "created", "folder_id": None, "folder_path": None, "folder_fallback": None},
+            ("send.library", None),
+        ),
+        (
+            {"outcome": "created", "folder_id": 3, "folder_path": "A / B", "folder_fallback": None},
+            ("send.library_folder", "A / B"),
+        ),
+        (
+            {"outcome": "created", "folder_id": None, "folder_path": None, "folder_fallback": "folder_unavailable"},
+            ("send.library_fallback", None),
+        ),
+        (
+            {"outcome": "created", "folder_id": None, "folder_path": None, "folder_fallback": "folder_refused"},
+            ("send.library_fallback", None),
+        ),
+        (
+            {"outcome": "deduped", "folder_id": 3, "folder_path": "A", "folder_fallback": None},
+            ("send.library_already", "A"),
+        ),
+        (
+            {"outcome": "restored", "folder_id": None, "folder_path": None, "folder_fallback": None},
+            ("send.library_already", None),
+        ),
+    ],
+)
+def test_the_library_notice_says_where_the_file_is(answer, notice):
+    assert library_notice(answer) == notice
