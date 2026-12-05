@@ -5,8 +5,8 @@
 - **The plugin can be installed from OrcaSlicer's Plugin Hub.** Stable versions are published to Orca Cloud as
   well as to GitHub Releases, and an installation from the Plugin Hub finds its own settings and keeps its history
   in its own folder. Switching between the Plugin Hub and a wheel file keeps the settings: an installation that has
-  none of its own starts with the other's -- the connection, the folders, each printer preset's address -- and says
-  so.
+  none of its own offers the other's in the BamDude tab -- the connection and the folders -- and uses them once you
+  press Use these settings; a printer preset's address carries over as it is.
 - **Printers with two extruders (H2D, X2D, H2C) show both.** OrcaSlicer counted one extruder, so its Print
   dialog matched filament only against the right side and put a spool loaded in an AMS on the left one down as the
   external spool. The plugin now tells it about both extruders -- their temperatures, hotends, which slot feeds

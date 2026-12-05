@@ -143,17 +143,65 @@ def test_a_plugin_hub_install_reads_its_settings_and_keeps_its_state_in_its_stor
     assert ui_entry(cloud).connection.base_url == "https://farm.example"
 
 
-def test_an_install_without_settings_takes_over_the_other_installations_once(cloud):
+def posts(host, kind):
+    return [p for p in host.page_posts if p.get("kind") == kind]
+
+
+def test_an_install_without_settings_is_offered_the_other_installations_and_takes_nothing_unasked(cloud):
+    # Another installation's settings are the person's to accept: nothing is saved, asked for or used until they do
+    # (owner, 2026-12-05).
     cloud.write_base(AGENT, BASE, key=LOCAL_KEY)
     assert cloud.load()
-    assert "https://farm.example" in cloud.requests[0]["network"]  # asked for at this very load
-    assert ui_entry(cloud).connection.base_url == "https://farm.example"
-    assert cloud.read_base(AGENT) == BASE  # saved as this installation's own
+    assert "https://farm.example" not in cloud.requests[0]["network"]
+    assert ui_entry(cloud).connection is None
+    assert cloud.read_base(AGENT) is None
     assert wait_for(lambda: cloud.notifications)
-    assert len(cloud.notifications) == 1 and "other installation" in cloud.notifications[0]["text"]
+    assert len(cloud.notifications) == 1 and "BamDude tab" in cloud.notifications[0]["text"]
     ui_entry(cloud)
     time.sleep(0.1)
-    assert len(cloud.notifications) == 1
+    assert len(cloud.notifications) == 1  # said once a start
+    cloud.page_message({"op": "state"})
+    assert posts(cloud, "state")[-1]["offer"] == {"server_url": "https://farm.example"}
+    assert KEY not in json.dumps(cloud.page_posts)
+
+
+def test_using_the_offer_saves_the_other_installations_settings_as_this_ones(cloud):
+    cloud.write_base(AGENT, BASE, key=LOCAL_KEY)
+    assert cloud.load()
+    cloud.page_message({"op": "adopt_settings", "use": True})
+    assert wait_for(lambda: cloud.read_base(AGENT) == BASE)
+    assert wait_for(lambda: posts(cloud, "state") and posts(cloud, "state")[-1].get("saved") is True)
+    assert "offer" not in posts(cloud, "state")[-1]
+    snap = ui_entry(cloud)  # the address is asked for at the next start, as after a save in the tab
+    assert snap.effective.server_url == "https://farm.example" and snap.blocked == "needs_restart"
+    assert cloud.read_base(AGENT, key=LOCAL_KEY) == BASE  # the other installation's are left as they are
+
+
+def test_declining_the_offer_saves_nothing_and_hides_it_until_the_next_start(cloud):
+    cloud.write_base(AGENT, BASE, key=LOCAL_KEY)
+    assert cloud.load()
+    cloud.page_message({"op": "adopt_settings", "use": False})
+    assert wait_for(lambda: posts(cloud, "state"))
+    assert "offer" not in posts(cloud, "state")[-1]
+    assert cloud.read_base(AGENT) is None and ui_entry(cloud).connection is None
+
+
+def test_an_offer_gone_by_the_time_it_is_used_saves_nothing(cloud):
+    cloud.write_base(AGENT, BASE, key=LOCAL_KEY)
+    assert cloud.load()
+    cloud.write_base(AGENT, OTHER)  # saved meanwhile as this installation's own
+    cloud.page_message({"op": "adopt_settings", "use": True})
+    assert wait_for(lambda: posts(cloud, "error"))
+    assert posts(cloud, "error")[-1] == {"kind": "error", "op": "adopt_settings", "code": "no_offer"}
+    assert cloud.read_base(AGENT) == OTHER
+
+
+def test_own_settings_naming_no_server_are_offered_the_other_installations(cloud):
+    cloud.write_base(AGENT, {"send_direct": True})
+    cloud.write_base(AGENT, BASE, key=LOCAL_KEY)
+    assert cloud.load()
+    cloud.page_message({"op": "state"})
+    assert posts(cloud, "state")[-1]["offer"] == {"server_url": "https://farm.example"}
 
 
 def test_its_own_settings_win_over_the_other_installations(cloud):
@@ -161,16 +209,21 @@ def test_its_own_settings_win_over_the_other_installations(cloud):
     cloud.write_base(AGENT, BASE)
     assert cloud.load()
     assert ui_entry(cloud).connection.base_url == "https://farm.example"
+    cloud.page_message({"op": "state"})
+    assert "offer" not in posts(cloud, "state")[-1]
     assert cloud.read_base(AGENT, key=LOCAL_KEY) == OTHER and not cloud.notifications
 
 
-def test_a_foreign_entry_naming_this_plugins_capability_is_never_taken(cloud):
+def test_a_foreign_entry_naming_this_plugins_capability_is_never_offered(cloud):
     # Another plugin may save an entry under our capability's name: only this plugin's own installations count, and the
     # plugin_version an entry reports decides nothing (commit security review, 2026-12-05).
     cloud.write_base(AGENT, OTHER, key="someone_else", version="99.0.0")
     assert cloud.load()
-    assert "https://other.example" not in cloud.requests[0]["network"]
     ui_entry(cloud)
+    cloud.page_message({"op": "state"})
+    assert "offer" not in posts(cloud, "state")[-1]
+    cloud.page_message({"op": "adopt_settings", "use": True})
+    assert wait_for(lambda: posts(cloud, "error"))
     assert cloud.read_base(AGENT) is None and not cloud.notifications
 
 
@@ -185,19 +238,22 @@ def _hub_install(host, user="42", key=CLOUD_KEY):
     (host.plugins_dir / "_subscribed" / user / key / "__whl_extracted__" / "orca_bamdude").mkdir(parents=True)
 
 
-def test_a_wheel_install_takes_over_a_plugin_hub_installs_settings(host):
+def test_a_wheel_install_is_offered_a_plugin_hub_installs_settings(host):
     _hub_install(host)
     host.write_base(AGENT, BASE, key=CLOUD_KEY)
     assert host.load()
-    assert ui_entry(host).connection.base_url == "https://farm.example"
-    assert host.read_base(AGENT) == BASE
+    host.page_message({"op": "adopt_settings", "use": True})
+    assert wait_for(lambda: host.read_base(AGENT) == BASE)
+    assert ui_entry(host).effective.server_url == "https://farm.example"
 
 
-def test_a_plugin_hub_key_without_this_plugin_in_its_folder_is_not_taken(host):
+def test_a_plugin_hub_key_without_this_plugin_in_its_folder_is_not_offered(host):
     _hub_install(host, key="22222222-3333-4444-5555-666666666666")  # another Plugin Hub install, not this key
     host.write_base(AGENT, BASE, key=CLOUD_KEY)
     assert host.load()
     ui_entry(host)
+    host.page_message({"op": "state"})
+    assert "offer" not in posts(host, "state")[-1]
     assert host.read_base(AGENT) is None and not host.notifications
 
 

@@ -85,6 +85,9 @@ KEYS = (
     "tab.state_repaired",
     "tab.held",
     "tab.ask_again",
+    "tab.offer",
+    "tab.offer_use",
+    "tab.offer_decline",
     "tab.check",
     "tab.step_ok",
     "tab.missing_rights",
@@ -177,6 +180,7 @@ details{margin:10px 0 6px} summary{cursor:pointer;color:var(--muted)} p.hint{mar
 <body>
 <h1 id="title"></h1><p id="source" class="muted"></p><div id="notices"></div>
 <section id="held-box" hidden><p id="held" class="warn"></p><button id="ask-again"></button></section>
+<section id="offer-box" hidden><p id="offer" class="warn"></p><button id="offer-use" class="primary"></button><button id="offer-decline"></button></section>
 <section><h2 id="h-settings"></h2>
 <label id="l-url" for="url"></label><input id="url" type="text" autocomplete="off"><p id="url-hint" class="muted hint"></p>
 <label id="l-key" for="key"></label><p id="key-state" class="muted hint"></p>
@@ -233,6 +237,7 @@ function labels() {
   text("clear-files", t("tab.clear_files")); text("clear-yes", t("tab.delete_yes")); text("clear-no", t("tab.delete_no"));
   text("delete-hint", t("tab.delete_hint"));
   text("reload-history", t("tab.reload_history")); text("open-bamdude", t("tab.open_bamdude")); text("ask-again", t("tab.ask_again"));
+  text("offer-use", t("tab.offer_use")); text("offer-decline", t("tab.offer_decline"));
   var head = el("fleet-head");
   ["name", "model", "state", "progress", "remaining"].forEach(function (c) { head.appendChild(node("th", t("tab.col_" + c))); });
   head.appendChild(node("th", ""));
@@ -281,6 +286,9 @@ function showState(s) {
   if (s.blocked) { notices.appendChild(node("p", t("tab.blocked." + s.blocked), "warn")); }
   if (s.previous_load === "unfinished") { notices.appendChild(node("p", t("tab.previous_load"), "muted")); }
   if (s.state_repaired) { notices.appendChild(node("p", t("tab.state_repaired"), "warn")); }
+  // Another installation's settings: its server only; they are used or declined here, never taken unasked.
+  el("offer-box").hidden = !s.offer;
+  text("offer", s.offer ? t("tab.offer").replace("{server}", s.offer.server_url) : "");
   el("held-box").hidden = !(s.held && s.held.length);
   text("held", t("tab.held").replace("{targets}", (s.held || []).map(function (h) { return h.replace(/^[a-z_]+:/, ""); }).join(", ")));
   if (s.saved) { text("saved", s.recorded === false ? t("tab.not_recorded") : t("tab.saved")); }
@@ -484,6 +492,8 @@ el("library-folder").onchange = function () {
   savePreference({library_folder: {server_id: f.server_id, folder_id: chosen ? parseInt(chosen, 10) : null}});
 };
 el("key-remove").onclick = function () { state.keyRemove = !state.keyRemove; keyState(); };
+el("offer-use").onclick = function () { text("saved", ""); send({op: "adopt_settings", use: true}); };
+el("offer-decline").onclick = function () { send({op: "adopt_settings", use: false}); };
 el("url").oninput = caNote; el("ca").oninput = caNote;
 el("add-header").onclick = function () { state.headers.push({name: "", action: "replace", value: ""}); drawHeaders(); };
 el("check").onclick = function () { clear(el("steps")); send({op: "test"}); };

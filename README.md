@@ -58,9 +58,10 @@ update is the same file name: install it over the old one, then activate the plu
 Either way, OrcaSlicer asks for the plugin's permissions again for every new version. The settings stay.
 
 **Switching between the two.** To OrcaSlicer a file and the Plugin Hub are two installations, each with its own
-settings. Remove one, then install the other: the new one starts with the other's settings — the connection, the
-export and library folders, each printer preset's address — and says so. The history of sends stays with the
-installation that made them.
+settings. Remove one, then install the other: the new one offers the other's settings — the connection, the export
+and library folders — in the BamDude tab, and nothing of them applies until you press **Use these settings**. The
+address set for a printer preset carries over as it is. The history of sends stays with the installation that made
+them.
 
 ### Permissions
 

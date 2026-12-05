@@ -93,40 +93,45 @@ def other_installations(facts: dict) -> frozenset:
     return frozenset(keys - {facts["plugin_key"]})
 
 
-def stored_base(facts: dict) -> tuple:
-    """The agent's base entry in ``orca_plugins/config.json`` and the plugin key it is stored under, read as a file
-    (no API exists before ``on_load``): ``(config, key)``, or ``(None, None)``.
-
-    This installation's own entry; while it has none, another installation's of this plugin (``OTHER_INSTALLS``) --
-    a local wheel and a Plugin Hub install have different keys, so switching between them would otherwise start with
-    no settings. Of those that name a server, the one saved last.
-    """
+def _agent_entries(facts: dict) -> list:
+    """The agent's entries in ``orca_plugins/config.json``, read as a file (no API exists before ``on_load``)."""
     if not facts["data_dir"] or not facts["plugin_key"]:
-        return None, None
+        return []
     try:
         # OrcaSlicer (or a second one closing down) may be replacing the file: a sharing violation is waited out.
         root = json.loads(locking.read_text(os.path.join(facts["data_dir"], "orca_plugins", "config.json")))
     except (OSError, ValueError):
-        return None, None
+        return []
     entries = root.get("config") if isinstance(root, dict) else None
-    ours = [
+    return [
         entry
         for entry in (entries if isinstance(entries, list) else [])
         if isinstance(entry, dict) and entry.get("capability") == AGENT_CAPABILITY
     ]
-    for entry in ours:
+
+
+def read_base(facts: dict) -> dict | None:
+    """This installation's own base entry, or ``None``."""
+    for entry in _agent_entries(facts):
         if entry.get("plugin_key") == facts["plugin_key"]:
-            return _object(entry.get("cap_config")), facts["plugin_key"]
-    for entry in reversed(ours):
+            return _object(entry.get("cap_config"))
+    return None
+
+
+def offered_base(facts: dict) -> tuple:
+    """Another installation's settings offered to this one while its own name no server: ``(config, key)``, or
+    ``(None, None)``. A local wheel and a Plugin Hub install have different keys, so switching between them would
+    otherwise start with no settings. Only this plugin's installations (``OTHER_INSTALLS``), the one saved last of
+    those that name a server; nothing of theirs applies until the person uses them in the tab (owner, 2026-12-05).
+    """
+    own = read_base(facts)
+    if isinstance(own, dict) and own.get("server_url") or own == "not_an_object":
+        return None, None
+    for entry in reversed(_agent_entries(facts)):
         config = _object(entry.get("cap_config"))
         if entry.get("plugin_key") in OTHER_INSTALLS and isinstance(config, dict) and config.get("server_url"):
             return config, entry["plugin_key"]
     return None, None
-
-
-def read_base(facts: dict) -> dict | None:
-    """The base that applies to this installation (see ``stored_base``)."""
-    return stored_base(facts)[0]
 
 
 def _object(stored):
@@ -247,25 +252,32 @@ def refresh_settings():
         RUNTIME.set_host_version(info.get("version"))
     except Exception:  # noqa: BLE001 -- English is said instead, and nothing is sent
         pass
-    _take_over_settings()
+    _say_offer()
     override, preset_name, error = _preset_override()
     return RUNTIME.apply_settings(read_base(INSTALL) or {}, override, preset_name, override_error=error)
 
 
-def _take_over_settings() -> None:
-    """Save another installation's settings as this one's while it has none of its own (see ``stored_base``), with
-    the agent's own save, and say so once. UI thread, as every save of the settings."""
-    agent = _capabilities.get("agent")
-    config, key = stored_base(INSTALL)
-    if agent is None or key is None or key == INSTALL["plugin_key"] or not isinstance(config, dict):
-        return
-    try:
-        saved = agent.save_config(json.dumps(config))
-    except Exception:  # noqa: BLE001 -- they still apply as read; the save is tried again at the next entry
-        saved = False
-    if saved:
-        RUNTIME.log.write("settings_taken_over", source=key)
-        RUNTIME.notify("Regular", RUNTIME.say("config.taken_over"))
+_OFFER = {"said": False, "declined": False}  # this start's: an offer is said once and comes back at the next start
+
+
+def _offer() -> dict | None:
+    """The settings offered now (``offered_base``), unless the person declined them at this start."""
+    config = offered_base(INSTALL)[0]
+    return None if _OFFER["declined"] else config
+
+
+def _say_offer() -> None:
+    """Point the person at the tab once a start when another installation's settings are offered there."""
+    config = None if _OFFER["said"] else _offer()
+    if config is not None:
+        _OFFER["said"] = True
+        RUNTIME.notify("Regular", RUNTIME.say("config.offered").replace("{server}", str(config["server_url"])))
+
+
+def _view() -> dict:
+    """What the tab is told: the runtime's view, plus the server of the settings offered -- never their key."""
+    config = _offer()
+    return {**RUNTIME.view(), **({"offer": {"server_url": config["server_url"]}} if config is not None else {})}
 
 
 def _reason(outcome: submit.Outcome) -> str:
@@ -685,11 +697,11 @@ class BamDudePage(orca.pages.PagesPluginCapabilityBase):
 
     def _state(self, data=None):
         refresh_settings()
-        self._post("state", **RUNTIME.view())
+        self._post("state", **_view())
 
     def _ready(self, data):
         _ui_entry()
-        self._post("state", **RUNTIME.view())
+        self._post("state", **_view())
         self._post("live", on=RUNTIME.live.on)
 
     def _live(self, data):
@@ -872,7 +884,7 @@ class BamDudePage(orca.pages.PagesPluginCapabilityBase):
 
     def _ask_again(self, saved: bool, targets=None) -> None:
         def recorded(ok: bool) -> None:  # the state writer's thread; posting to the page is safe from any thread
-            self._post("state", **RUNTIME.view(), saved=saved, recorded=ok)
+            self._post("state", **_view(), saved=saved, recorded=ok)
 
         if targets is None:
             if RUNTIME.holds_everything():
@@ -905,6 +917,27 @@ class BamDudePage(orca.pages.PagesPluginCapabilityBase):
         refresh_settings()
         self._ask_again(saved=True, targets=sorted(user_targets(base, effective(base, None))))
 
+    def _adopt_settings(self, data) -> None:
+        """The settings of another installation offered in the tab: used -- saved as this installation's own and
+        asked for at the next start, as a save in the tab -- or declined until the next start (owner, 2026-12-05).
+        The offer is read again here: one gone meanwhile saves nothing."""
+        if not (isinstance(data, dict) and data.get("use") is True):
+            _OFFER["declined"] = True
+            self._post("state", **_view())
+            return
+        config, key = offered_base(INSTALL)
+        if config is None or _OFFER["declined"]:
+            self._post("error", op="adopt_settings", code="no_offer")
+            return
+        agent = _capabilities.get("agent")
+        if agent is None or not agent.save_config(json.dumps(config)):
+            self._post("error", op="adopt_settings", code="save_failed")
+            return
+        RUNTIME.log.write("settings_taken_over", source=key)
+        base = parse_base(config)
+        refresh_settings()
+        self._ask_again(saved=True, targets=sorted(user_targets(base, effective(base, None))))
+
     def _preference(self, data) -> None:
         """The send switch and this server's library folder take effect when changed (owner, 2026-12-05): saved at
         once and alone, with the stored base -- no connection field changes, so nothing is asked again and no
@@ -933,6 +966,7 @@ class BamDudePage(orca.pages.PagesPluginCapabilityBase):
         "ask_again": lambda self, _data: self._ask_again(saved=False),
         "save_settings": lambda self, data: self._save_settings(data.get("edit")),
         "preference": _preference,
+        "adopt_settings": _adopt_settings,
         "live": _live,
         "visibility": _visibility,
         "refresh": _refresh,

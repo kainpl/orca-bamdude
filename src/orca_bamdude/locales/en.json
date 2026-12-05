@@ -168,6 +168,9 @@
     "state_repaired": "The plugin's state file could not be read and was started again; a refusal may be asked once more.",
     "held": "OrcaSlicer was not asked for these yet: {targets}.",
     "ask_again": "Ask at the next start",
+    "offer": "Another installation of this plugin (a local file or the Plugin Hub) has settings for {server}. Use them here too? The API key saved with them comes along.",
+    "offer_use": "Use these settings",
+    "offer_decline": "Not now",
     "check": "Check the connection",
     "step_ok": "ok",
     "missing_rights": "the API key lacks {rights}",
@@ -299,7 +302,7 @@
     "invalid_url": "Enter an http:// or https:// address.",
     "invalid_ca": "Paste the certificate as PEM text (-----BEGIN CERTIFICATE-----).",
     "held_note": "OrcaSlicer was not asked yet for an address the plugin needs. Saving here does not ask; use \"Ask at the next start\" in the BamDude tab.",
-    "taken_over": "BamDude: the settings of this plugin's other installation (a local wheel or the Plugin Hub) are now this installation's too. Check them in the BamDude tab."
+    "offered": "BamDude: another installation of this plugin has settings for {server}. To use them here, confirm in the BamDude tab."
   },
   "track": {
     "queued": "{file}: in the queue ({count}).",
