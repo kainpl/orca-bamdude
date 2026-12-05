@@ -1,7 +1,7 @@
 """The window in which the person chooses what a send does (spec r2 §6.3), and how its answer is waited for (§4.3).
 
-It shows the plugin's staged copy -- its name, size and hash -- with its plates, the target, the action, copies and
-filament, and the options Orca's dialog chose. A Print offers the queue first; a Send and the tab offer the library
+It shows the plugin's staged copy -- its name, size and hash -- with its plates, the target, the action, copies,
+filament and, on a server that files into folders, the library folder, and the options Orca's dialog chose. A Print offers the queue first; a Send and the tab offer the library
 first, and their plates start unticked, so a queue job is always an explicit choice.
 
 The window is OrcaSlicer's (``orca.host.ui.create_window``, modal): created by ``CallAfter`` and returned at once,
@@ -60,9 +60,24 @@ class Answer:
             return self._decided
 
 
-def parse(data, offer: Offer) -> Choice | None:
-    """The page's answer as a :class:`Choice`, or ``None`` for anything the window could not have sent."""
+def _folder(data, folders) -> tuple[bool, int | None]:
+    """The folder the page chose: ``(True, id or None)``, or ``(False, None)`` for one it did not offer."""
+    chosen = data.get("folder")
+    if chosen is None:
+        return True, None
+    offered = {number for number, _path in folders or ()}
+    if isinstance(chosen, bool) or not isinstance(chosen, int) or chosen not in offered:
+        return False, None
+    return True, chosen
+
+
+def parse(data, offer: Offer, *, folders=None) -> Choice | None:
+    """The page's answer as a :class:`Choice`, or ``None`` for anything the window could not have sent.
+    ``folders`` is what the window offered: ``(id, path)`` pairs, or ``None`` when it offered no folder."""
     if not isinstance(data, dict) or data.get("action") not in ACTIONS:
+        return None
+    known, folder_id = _folder(data, folders)
+    if not known:
         return None
     plates, copies, filament = data.get("plates", []), data.get("copies", 1), data.get("filament", "auto")
     if not isinstance(plates, list) or any(isinstance(p, bool) or not isinstance(p, int) for p in plates):
@@ -72,12 +87,11 @@ def parse(data, offer: Offer) -> Choice | None:
     if isinstance(copies, bool) or not isinstance(copies, int) or copies < 1:
         return None
     if filament == "pinned" and offer.request.pins is not None:
-        return Choice(
-            data["action"], tuple(plates), copies, {"mode": "pinned", "ams_mapping": list(offer.request.pins)}
-        )
+        pinned = {"mode": "pinned", "ams_mapping": list(offer.request.pins)}
+        return Choice(data["action"], tuple(plates), copies, pinned, folder_id=folder_id)
     if filament not in FILAMENTS:
         return None
-    return Choice(data["action"], tuple(plates), copies, {"mode": filament})
+    return Choice(data["action"], tuple(plates), copies, {"mode": filament}, folder_id=folder_id)
 
 
 def _size(size: int) -> str:
@@ -88,8 +102,10 @@ def _size(size: int) -> str:
     return ""
 
 
-def render(offer: Offer, say, *, target_name: str) -> str:
-    """The window's page. Every text is escaped; nothing the file or the server says becomes markup."""
+def render(offer: Offer, say, *, target_name: str, folders=None, default_folder: int | None = None) -> str:
+    """The window's page. Every text is escaped; nothing the file or the server says becomes markup.
+    ``folders`` are the library folders on offer (``(id, path)``; ``None``: the server files into none), with
+    ``default_folder`` chosen -- the root when it is not among them."""
     e = html.escape
     request = offer.request
     actions = _FIRST.get(request.kind, _OTHERS)
@@ -112,7 +128,7 @@ def render(offer: Offer, say, *, target_name: str) -> str:
             f'<label><input type="radio" name="action" value="{action}"{ticked}> {e(say("action." + action))}</label>'
         )
     rows.append(
-        f"</fieldset><p><label>{e(say('window.copies'))} "
+        "</fieldset>" + _folder_row(folders, default_folder, say) + f"<p><label>{e(say('window.copies'))} "
         f'<input type="number" id="copies" min="1" max="999" value="1"></label></p>'
         f"<fieldset><legend>{e(say('window.filament'))}</legend>"
     )
@@ -136,6 +152,19 @@ def render(offer: Offer, say, *, target_name: str) -> str:
     return _PAGE.replace("{BODY}", "\n".join(rows))
 
 
+def _folder_row(folders, default_folder, say) -> str:
+    if folders is None:
+        return ""
+    e = html.escape
+    chosen = default_folder if any(number == default_folder for number, _path in folders) else None
+    root = " selected" if chosen is None else ""
+    options = [f'<option value=""{root}>{e(say("window.folder_root"))}</option>']
+    for number, path in folders:
+        ticked = " selected" if number == chosen else ""
+        options.append(f'<option value="{number}"{ticked}>{e(path)}</option>')
+    return f'<p><label>{e(say("window.folder"))} <select id="folder">' + "".join(options) + "</select></label></p>"
+
+
 _PAGE = """<!doctype html><html lang="en"><meta charset="utf-8">
 <style>
 body{font:13px system-ui,sans-serif;margin:16px;color:#222;background:#fff}
@@ -153,15 +182,28 @@ document.getElementById("send").onclick = function () {
     if (box.checked) { plates.push(parseInt(box.getAttribute("data-plate"), 10)); }
   });
   var picked = function (name) { var c = document.querySelector("input[name=" + name + "]:checked"); return c ? c.value : ""; };
+  var folder = document.getElementById("folder");
   window.orca.submit({action: picked("action"), plates: plates,
-    copies: parseInt(document.getElementById("copies").value, 10) || 1, filament: picked("filament")});
+    copies: parseInt(document.getElementById("copies").value, 10) || 1, filament: picked("filament"),
+    folder: folder && folder.value ? parseInt(folder.value, 10) : null});
 };
 </script>
 </body></html>
 """
 
 
-def ask(offer: Offer, create_window, modal_style, runtime, say, cancel: threading.Event, *, target_name: str):
+def ask(
+    offer: Offer,
+    create_window,
+    modal_style,
+    runtime,
+    say,
+    cancel: threading.Event,
+    *,
+    target_name: str,
+    folders=None,
+    default_folder: int | None = None,
+):
     """Show the window and wait for the person (plugin thread). ``None`` for a close, a cancel or the fence."""
     if runtime.context.closed:
         return None
@@ -171,7 +213,7 @@ def ask(offer: Offer, create_window, modal_style, runtime, say, cancel: threadin
     window, kind = None, None
     try:
         window = create_window(
-            render(offer, say, target_name=target_name),
+            render(offer, say, target_name=target_name, folders=folders, default_folder=default_folder),
             say("window.title"),
             640,
             620,
@@ -180,7 +222,7 @@ def ask(offer: Offer, create_window, modal_style, runtime, say, cancel: threadin
             on_submit=answer.on_submit,
         )
         kind, data = answer.wait(cancel)
-        return parse(data, offer) if kind == "submitted" else None
+        return parse(data, offer, folders=folders) if kind == "submitted" else None
     finally:
         runtime.remove_waiter(answer)
         if window is not None and kind != "submitted":

@@ -227,6 +227,49 @@ def announce(outcome: submit.Outcome, name: str, target_name: str) -> None:
         RUNTIME.track()  # its milestones are followed from now on (§9)
 
 
+def _library_folders(client, capabilities):
+    """The folders the window offers: ``(id, path)`` pairs, or ``None`` for a server that files into none. A list the
+    server did not give is the root alone -- the person can still send."""
+    if not capabilities.allows("library_folders"):
+        return None
+    try:
+        rows = client.folders()
+    except (HttpError, TransportError):
+        return ()
+    return tuple(
+        (row["id"], str(row.get("path") or row.get("name") or row["id"]))
+        for row in rows
+        if isinstance(row.get("id"), int) and not isinstance(row.get("id"), bool)
+    )
+
+
+def _chooser(kind: str, client, capabilities, cancel, target_name: str):
+    """How a send's choice is made (plugin thread): Orca's Send with the tab's switch on puts the file in the library
+    without the window; everything else asks the person in it. The library folder is this server's default."""
+    snapshot = RUNTIME.snapshot
+    base = snapshot.base if snapshot is not None else None
+    default = base.library_folders.get(capabilities.server_id) if base is not None else None
+    if not capabilities.allows("library_folders"):
+        default = None
+
+    def choose(offer):
+        if kind == "send" and base is not None and base.send_direct:
+            return submit.Choice("library_only", (), folder_id=default)
+        return choice_window.ask(
+            offer,
+            orca.host.ui.create_window,
+            orca.host.ui.WINDOW_MODAL,
+            RUNTIME,
+            RUNTIME.say,
+            cancel,
+            target_name=target_name,
+            folders=_library_folders(client, capabilities),
+            default_folder=default,
+        )
+
+    return choose
+
+
 def send_job(kind: str, params, update_fn, cancel_fn) -> int:
     """One of Orca's Print or Send, on the host's job thread: everything that reads, copies or asks the farm runs on
     a plugin thread (``jobs``); this thread decides only what is known now and polls (spec r2 §4.3, §6.2)."""
@@ -276,15 +319,7 @@ def send_job(kind: str, params, update_fn, cancel_fn) -> int:
                 staging_dir=os.path.join(storage, "staging"),
                 gate=RUNTIME.upload_gate,
                 cancel=cancel,
-                choose=lambda offer: choice_window.ask(
-                    offer,
-                    orca.host.ui.create_window,
-                    orca.host.ui.WINDOW_MODAL,
-                    RUNTIME,
-                    RUNTIME.say,
-                    cancel,
-                    target_name=device.name,
-                ),  # fmt: skip
+                choose=_chooser(kind, client, capabilities, cancel, device.name),
                 host_writable=RUNTIME.host_writable,
                 progress=report,
             )
@@ -338,15 +373,7 @@ def manual_send(token: str, target: submit.Target, target_name: str) -> bool:
                     staging_dir=os.path.join(storage, "staging"),
                     gate=RUNTIME.upload_gate,
                     cancel=cancel,
-                    choose=lambda offer: choice_window.ask(
-                        offer,
-                        orca.host.ui.create_window,
-                        orca.host.ui.WINDOW_MODAL,
-                        RUNTIME,
-                        RUNTIME.say,
-                        cancel,
-                        target_name=target_name,
-                    ),  # fmt: skip
+                    choose=_chooser("manual", client, capabilities, cancel, target_name),
                     host_writable=RUNTIME.host_writable,
                     progress=report,
                 )

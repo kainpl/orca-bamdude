@@ -19,7 +19,9 @@
     "filament": "Filament",
     "options": "Print options",
     "send": "Send",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "folder": "Library folder",
+    "folder_root": "The library's root"
   },
   "action": {
     "queue_asap": "Print when the queue allows",

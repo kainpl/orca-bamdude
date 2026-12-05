@@ -197,3 +197,50 @@ def test_orcas_slots_are_offered_only_when_orca_named_them(tmp_path):
 
 def _rest(offer):
     return offer.staged, offer.inspection, offer.plates, offer.proposed, offer.default_action
+
+
+# -- the library folder ------------------------------------------------------------------------------------------------
+
+FOLDERS = ((3, "Clients"), (4, "Clients / <Acme>"))
+
+
+def test_the_window_offers_the_root_and_the_folders_with_the_default_chosen(tmp_path):
+    html = render(_offer(tmp_path), lambda key: key, target_name="P", folders=FOLDERS, default_folder=4)
+
+    assert '<select id="folder">' in html
+    assert '<option value="">window.folder_root</option>' in html
+    assert '<option value="4" selected>Clients / &lt;Acme&gt;</option>' in html
+    assert '<option value="3">Clients</option>' in html
+
+
+def test_with_no_default_the_root_is_chosen(tmp_path):
+    html = render(_offer(tmp_path), lambda key: key, target_name="P", folders=FOLDERS, default_folder=None)
+
+    assert '<option value="" selected>window.folder_root</option>' in html
+    assert " selected>Clients" not in html
+
+
+def test_a_server_that_does_not_file_into_folders_shows_no_folder(tmp_path):
+    assert 'id="folder"' not in render(_offer(tmp_path), lambda key: key, target_name="P")
+
+
+def test_the_chosen_folder_is_part_of_the_choice(tmp_path):
+    offer = _offer(tmp_path)
+    data = {"action": "library_only", "plates": [], "copies": 1, "filament": "auto", "folder": 4}
+
+    assert parse(data, offer, folders=FOLDERS).folder_id == 4
+    assert parse({**data, "folder": None}, offer, folders=FOLDERS).folder_id is None
+
+
+@pytest.mark.parametrize("folder", [99, True, "4", 4.0])
+def test_a_folder_the_window_did_not_offer_is_no_choice(tmp_path, folder):
+    data = {"action": "library_only", "plates": [], "copies": 1, "filament": "auto", "folder": folder}
+
+    assert parse(data, _offer(tmp_path), folders=FOLDERS) is None
+
+
+def test_without_folders_on_offer_a_folder_is_never_chosen(tmp_path):
+    data = {"action": "library_only", "plates": [], "copies": 1, "filament": "auto", "folder": 4}
+
+    assert parse(data, _offer(tmp_path)) is None
+    assert parse({**data, "folder": None}, _offer(tmp_path)).folder_id is None

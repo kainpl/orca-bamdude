@@ -8,7 +8,7 @@ import sys
 import threading
 import time
 import zipfile
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 import pytest
 from fake_orca import Host
@@ -268,3 +268,110 @@ def test_a_printed_send_is_followed_until_it_starts(host, farm, tmp_path):
     )
     gets = [s for s in farm.server.seen if s["method"] == "GET" and "observations=1" in s["path"]]
     assert gets
+
+
+# -- the library folder and Send without the window ----------------------------------------------------------------
+
+
+class FolderFarm(SendFarm):
+    """A server that files into folders, with two folders a key may upload into."""
+
+    def route(self, method, path):
+        parts = urlsplit(path)
+        if parts.path == "/base/api/v1/connector/capabilities":
+            status, headers, payload = super().route(method, path)
+            body = json.loads(payload)
+            body["features"]["library_folders"] = True
+            return json_answer(200, body)
+        if parts.path == "/base/api/v1/connector/folders":
+            return json_answer(
+                200,
+                {
+                    "folders": [
+                        {"id": 3, "parent_id": None, "name": "Clients", "path": "Clients"},
+                        {"id": 4, "parent_id": 3, "name": "Acme", "path": "Clients / Acme"},
+                    ]
+                },
+            )
+        return super().route(method, path)
+
+
+@pytest.fixture
+def folder_farm():
+    farm = FolderFarm()
+    yield farm
+    farm.server.close()
+
+
+def _folder_host(tmp_path, farm, **base):
+    host = Host(tmp_path / "data-folders")
+    host.install()
+    host.write_base(AGENT, {"server_url": farm.server.url + "/base", "api_key": "bd_test_key", **base})
+    return host
+
+
+def _upload_query(farm):
+    (upload,) = farm.requests("/connector/files")
+    return dict(parse_qsl(urlsplit(upload["path"]).query))
+
+
+def test_send_without_the_window_puts_the_file_in_the_servers_default_folder(tmp_path, folder_farm):
+    host = _folder_host(tmp_path, folder_farm, send_direct=True, library_folders={"server-1": 4, "other": 9})
+    try:
+        dev = connected(host)
+        params = Params(dev, _project(tmp_path, (1, 2)), 0, "Cube.gcode.3mf")
+        thread, result, _ = _job(host, "start_send_gcode_to_sdcard", params)
+        thread.join(10)
+        assert result["code"] == 0
+        assert host.windows == []
+        assert _upload_query(folder_farm)["folder_id"] == "4"
+        assert folder_farm.requests("/connector/submissions") == []
+        assert _notified(host, "Cube.gcode.3mf")
+    finally:
+        host.close()
+
+
+def test_print_opens_the_window_even_when_send_goes_without_it(tmp_path, folder_farm):
+    host = _folder_host(tmp_path, folder_farm, send_direct=True, library_folders={"server-1": 4})
+    try:
+        dev = connected(host)
+        params = Params(dev, _project(tmp_path, (2,)), 2, "Cube_plate_2")
+        thread, result, _ = _job(host, "start_local_print", params)
+        assert wait_for(lambda: host.windows and host.windows[0]["open"])
+        html = host.windows[0]["html"]
+        assert '<option value="4" selected>Clients / Acme</option>' in html
+        host.window_submit(0, {"action": "library_only", "plates": [], "copies": 1, "filament": "auto", "folder": 3})
+        thread.join(10)
+        assert result["code"] == 0
+        assert _upload_query(folder_farm)["folder_id"] == "3"
+    finally:
+        host.close()
+
+
+def test_a_default_folder_the_server_no_longer_lists_leaves_the_root_chosen(tmp_path, folder_farm):
+    host = _folder_host(tmp_path, folder_farm, library_folders={"server-1": 77})
+    try:
+        dev = connected(host)
+        params = Params(dev, _project(tmp_path, (1,)), 0, "Cube.gcode.3mf")
+        thread, result, _ = _job(host, "start_send_gcode_to_sdcard", params)
+        assert wait_for(lambda: host.windows and host.windows[0]["open"])
+        assert '<option value="" selected>' in host.windows[0]["html"]
+        host.window_submit(0, {"action": "library_only", "plates": [], "copies": 1, "filament": "auto", "folder": None})
+        thread.join(10)
+        assert "folder_id" not in _upload_query(folder_farm)
+    finally:
+        host.close()
+
+
+def test_a_server_that_does_not_file_into_folders_gets_no_folder_and_shows_none(tmp_path, farm):
+    host = _folder_host(tmp_path, farm, send_direct=True, library_folders={"server-1": 4})
+    try:
+        dev = connected(host)
+        params = Params(dev, _project(tmp_path, (1,)), 0, "Cube.gcode.3mf")
+        thread, result, _ = _job(host, "start_send_gcode_to_sdcard", params)
+        thread.join(10)
+        assert result["code"] == 0 and host.windows == []
+        assert "folder_id" not in _upload_query(farm)
+        assert farm.requests("/connector/folders") == []
+    finally:
+        host.close()
