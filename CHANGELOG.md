@@ -10,6 +10,10 @@
   entries for every printer, the second one empty on a P1, X1 or A1, and the plugin took that for a printer with
   two extruders it could not describe -- so the Device tab showed the bed's temperature and the file, and the Print
   dialog had no AMS to match filament to. An empty entry no longer counts as a nozzle.
+- **The plugin's log says why it could not write its history or copy the file.** Such a refusal was logged as
+  `code=journal` or `code=disk_error` alone; the line now also names the error's kind, its system error number and
+  where it happened -- never the file's path. The README and the guide name the log's folder for a Plugin Hub
+  installation too, not only for a wheel file.
 
 ## [1.0.0] - 2026-12-06
 

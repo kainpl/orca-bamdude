@@ -76,6 +76,19 @@ def test_an_exception_is_logged_by_its_class_status_code_and_kind_never_its_mess
     assert error_fields(TransportError("timeout"))["kind"] == "timeout"
 
 
+def test_an_os_error_is_logged_by_its_numbers_never_its_path():
+    # The journal's record past MAX_PATH on a Plugin Hub install said only code=journal: the number says why.
+    try:
+        raise FileNotFoundError(2, "The system cannot find the path specified", "C:\\Users\\someone\\x.tmp")
+    except OSError as exc:
+        exc.winerror = 3  # as Windows sets it; elsewhere the attribute does not exist
+        fields = error_fields(exc)
+    assert fields["error"] == "FileNotFoundError" and fields["errno"] == 2 and fields["winerror"] == 3
+    assert "someone" not in str(fields) and "cannot find" not in str(fields)
+    assert error_fields(OSError(28, "No space left on device"))["errno"] == 28
+    assert "winerror" not in error_fields(OSError(28, "No space left on device"))  # none set: none said
+
+
 @pytest.mark.parametrize(
     ("version", "sends"),
     [

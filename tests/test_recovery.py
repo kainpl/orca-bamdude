@@ -177,6 +177,20 @@ def test_a_gateway_error_on_a_resend_is_unknown_not_final(journal):
     assert outcome.result == "unknown" and journal.load(record.operation_id).phase == "unknown"
 
 
+def test_send_as_new_the_journal_cannot_record_sends_nothing_and_says_why(journal, monkeypatch):
+    record = _record(journal, "finished")
+
+    def unwritable(*args, **kwargs):
+        raise FileNotFoundError(2, "The system cannot find the path specified", "C:\\Users\\someone\\x.tmp")
+
+    monkeypatch.setattr(journal, "create", unwritable)
+    client = Client()
+    outcome = send_as_new(record, client, CAPS, journal, confirmed=True)
+    assert outcome.code == "journal" and client.calls == []
+    assert outcome.failure["error"] == "FileNotFoundError" and outcome.failure["errno"] == 2
+    assert "someone" not in str(outcome.failure)
+
+
 def test_a_full_disk_while_recording_a_reconcile_keeps_its_answer(journal, monkeypatch):
     record = _record(journal, "unknown")
 

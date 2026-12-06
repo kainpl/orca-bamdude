@@ -120,11 +120,13 @@ original.
 
 ### The plugin's log
 
-OrcaSlicer's own log says only that a send failed. The plugin keeps its own, `orca_plugins/plugin_data/orca_bamdude_any/logs/orca-bamdude.log` in OrcaSlicer's
-data folder (`%APPDATA%\OrcaSlicer` on Windows): OrcaSlicer's version and whether sending is on, every
-notification, every send's outcome with its reason, a connection to the server lost and found again, a refused
-printer. It never holds the server's address, the API key, an access code or a proxy header. It is kept to about
-1.5 MB: three files of 512 KB.
+OrcaSlicer's own log says only that a send failed. The plugin keeps its own, `logs/orca-bamdude.log` in its folder
+under OrcaSlicer's data folder (`%APPDATA%\OrcaSlicer` on Windows): `orca_plugins/plugin_data/orca_bamdude_any` for a
+wheel file, `orca_plugins/plugin_data/_subscribed/<account>/<plugin id>` for the Plugin Hub. It holds OrcaSlicer's
+version and whether sending is on, every notification, every send's outcome with its reason — and, when the plugin
+itself could not write its history or copy the file, the error's kind and number — a connection to the server lost
+and found again, a refused printer. It never holds the server's address, the API key, an access code, a proxy header
+or a file path. It is kept to about 1.5 MB: three files of 512 KB.
 
 ## Using it
 

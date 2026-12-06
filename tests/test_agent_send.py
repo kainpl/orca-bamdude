@@ -142,6 +142,27 @@ def test_a_send_an_older_orcaslicer_may_not_make_is_logged_with_its_reason_and_n
     assert "bd_test_key" not in log and "127.0.0.1" not in log and "/base" not in log
 
 
+def test_a_send_the_history_cannot_record_is_logged_with_its_cause_and_no_path(host, farm, tmp_path, monkeypatch):
+    # A Plugin Hub install on Windows: the record's file was past MAX_PATH and the log said only code=journal.
+    dev = connected(host)
+    journal = sys.modules["orca_bamdude.journal"]
+
+    def unwritable(self, *args, **kwargs):
+        raise FileNotFoundError(2, "The system cannot find the path specified", "C:\\Users\\someone\\x.tmp")
+
+    monkeypatch.setattr(journal.Journal, "create", unwritable)
+    params = Params(dev, _project(tmp_path, (1,)), 1, "Cube")
+    thread, result, _updates = _job(host, "start_local_print", params)
+    assert wait_for(lambda: host.windows and host.windows[0]["open"])
+    host.window_submit(0, {"action": "queue_asap", "plates": [1], "copies": 1, "filament": "auto"})
+    thread.join(10)
+    assert result["code"] == -1 and not farm.requests("/connector/files")
+    log = (host.storage_dir / "logs" / "orca-bamdude.log").read_text(encoding="utf-8")
+    assert " send result=refused code=journal file=Cube printer=" in log
+    assert " error=FileNotFoundError errno=2 at=" in log
+    assert "someone" not in log and "cannot find" not in log
+
+
 def test_a_cancel_while_the_window_is_open_returns_at_once_and_sends_nothing(host, farm, tmp_path):
     dev = connected(host)
     pressed = threading.Event()

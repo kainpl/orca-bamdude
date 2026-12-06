@@ -141,10 +141,12 @@ API. User docs are `README.md` (en) and `README.uk.md` (uk); keep both in step w
 - `i18n.py` + `locales/{en,uk}.json` — the plugin's sentences, chosen by OrcaSlicer's language code (`uk*` →
   Ukrainian).
 - `plugin_log.py` — the plugin's own log, `logs/orca-bamdude.log` in the storage folder (512 KB, two older files):
-  OrcaSlicer's version and the writer decision, every notification, every send's outcome code, a poll channel's
+  OrcaSlicer's version and the writer decision, every notification, every send's outcome code (with
+  `Outcome.failure` when a local step failed: `submit.journal_refused`, a staging error's cause), a poll channel's
   first failure, halt and recovery, a refused connect, a send that broke. Callers pass codes, file and printer names,
-  HTTP statuses and exception class names (`error_fields`), never an address, key, access code, header, body or an
-  exception's message. A write never raises; lines before the storage is known wait in a bounded buffer.
+  HTTP statuses, exception class names and OS error numbers (`error_fields`), never an address, key, access code,
+  header, body, path or an exception's message. A write never raises; lines before the storage is known wait in a
+  bounded buffer.
 - `service.py` — one `Runtime` per load (capability refcount, admission before the fence, shutdown steps with
   deadlines, settings snapshots by revision and generation), its `LoadContext` fence that every callback handed to
   OrcaSlicer checks, the `Notifier` — the only caller of the blocking `push_notification`, never waited for at

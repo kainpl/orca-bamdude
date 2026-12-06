@@ -6,8 +6,8 @@ notification, every send's outcome with its code, a read channel's failure, halt
 a send that broke.
 
 Never written: a server address, an API key, an access code, a proxy header, a request or answer body, an exception's
-message (a transport error's names the address). Callers pass codes, file and printer names, HTTP statuses and
-exception class names only.
+message (a transport error's names the address, an OS error's the path). Callers pass codes, file and printer names,
+HTTP statuses, exception class names and OS error numbers only (``error_fields``).
 
 The file is ``logs/orca-bamdude.log`` in the plugin's storage -- OrcaSlicer's data folder, written without a prompt --
 UTF-8, rotated at ``MAX_BYTES`` with ``BACKUPS`` older files (``.1``, ``.2``). Lines written before the storage folder
@@ -43,7 +43,8 @@ def _value(value) -> str:
 
 def error_fields(exc: BaseException) -> dict:
     """What a log may say about an exception: its class, an HTTP status and stable code or a transport failure's
-    stable kind, and where it was raised -- never its message."""
+    stable kind, an operating system error's numbers, and where it was raised -- never its message, which for an
+    OS error names the path."""
     fields: dict = {"error": type(exc).__name__}
     status, code, kind = getattr(exc, "status", None), getattr(exc, "code", None), getattr(exc, "kind", None)
     if isinstance(status, int) and not isinstance(status, bool):
@@ -52,6 +53,11 @@ def error_fields(exc: BaseException) -> dict:
         fields["code"] = code
     if isinstance(kind, str) and kind:
         fields["kind"] = kind
+    if isinstance(exc, OSError):
+        for name in ("errno", "winerror"):  # winerror only on Windows, and only when the system set it
+            number = getattr(exc, name, None)
+            if isinstance(number, int) and not isinstance(number, bool):
+                fields[name] = number
     frames = traceback.extract_tb(exc.__traceback__)
     if frames:
         fields["at"] = f"{os.path.basename(frames[-1].filename)}:{frames[-1].lineno}"

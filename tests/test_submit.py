@@ -604,6 +604,33 @@ def test_a_full_disk_before_the_upload_sends_nothing(tmp_path, env, monkeypatch)
     client = Client()
     outcome = env.run(_print(tmp_path), client)
     assert outcome.result == "refused" and outcome.code == "journal" and client.calls == []
+    # The log says why, never shown and never the message: a Plugin Hub install's record past MAX_PATH said nothing.
+    assert outcome.failure["error"] == "OSError" and outcome.failure["errno"] == 28
+    assert outcome.failure["at"].startswith("test_submit.py:") and "space" not in str(outcome.failure)
+
+
+def test_a_journal_refusal_names_its_stable_reason(tmp_path, env, monkeypatch):
+    def stale(*args, **kwargs):
+        raise JournalError("stale")
+
+    monkeypatch.setattr(env.journal, "create", stale)
+    outcome = env.run(_print(tmp_path), Client())
+    assert outcome.code == "journal" and outcome.failure["error"] == "JournalError"
+    assert outcome.failure["reason"] == "stale"
+
+
+def test_a_copy_that_could_not_be_written_says_why_in_the_log(tmp_path, env, monkeypatch):
+    staging = send.__globals__["staging"]  # the module ``send`` copies with: the agent tests import the package anew
+
+    def broken(path, *args, **kwargs):
+        if str(path).endswith(".part"):
+            raise PermissionError(13, "Access is denied", str(path))
+        return open(path, *args, **kwargs)
+
+    monkeypatch.setattr(staging, "open", broken, raising=False)
+    outcome = env.run(_print(tmp_path), Client())
+    assert outcome.code == "disk_error" and outcome.failure["error"] == "PermissionError"
+    assert outcome.failure["errno"] == 13 and "denied" not in str(outcome.failure)
 
 
 # -- the library folder (the folder travels with the choice; the notice names where the file is) ---------------------

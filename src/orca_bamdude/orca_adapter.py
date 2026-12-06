@@ -304,7 +304,10 @@ def announce(outcome: submit.Outcome, name: str, target_name: str) -> None:
         key, level = "send.unknown", "Warning"
     else:
         key, level = "send.refused", "Warning"
-    RUNTIME.log.write("send", result=outcome.result, code=outcome.code, file=name, printer=target_name or None)
+    fields = {"result": outcome.result, "code": outcome.code, "file": name, "printer": target_name or None}
+    # Why a local step failed (the journal, the copy): the log's own fields, never shown and never a message.
+    fields.update((key, value) for key, value in (outcome.failure or {}).items() if key not in fields)
+    RUNTIME.log.write("send", **fields)
     text = RUNTIME.say(key).replace("{file}", name).replace("{target}", target_name)
     text = text.replace("{folder}", folder or RUNTIME.say("send.root"))
     RUNTIME.notify(level, text.replace("{reason}", _reason(outcome)))

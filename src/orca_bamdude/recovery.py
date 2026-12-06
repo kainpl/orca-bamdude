@@ -17,7 +17,7 @@ import time
 import uuid
 
 from .journal import Journal, JournalError, Record
-from .submit import Outcome, uncertain
+from .submit import Outcome, journal_refused, uncertain
 from .transport import HttpError, TransportError
 
 FINAL_CODES = ("context_changed", "receipt_compacted")
@@ -127,7 +127,7 @@ def resume(record: Record, client, capabilities, journal: Journal) -> Outcome:
         try:
             journal.update(record.operation_id, lambda stored: setattr(stored, "phase", "submitting"))
         except (JournalError, OSError) as exc:
-            return Outcome("refused", "journal_busy" if str(exc) == "busy" else "journal")
+            return journal_refused(exc)
         return _submit(record, record.body, client, journal)
     try:
         _status, result = client.resume(record.operation_id, capabilities.server_id, capabilities.storage_epoch)
@@ -177,7 +177,7 @@ def send_as_new(record: Record, client, capabilities, journal: Journal, *, confi
 
         journal.update(new.operation_id, mutate)
     except (JournalError, OSError) as exc:
-        return Outcome("refused", "journal_busy" if str(exc) == "busy" else "journal")
+        return journal_refused(exc)
     return _submit(new, body, client, journal)
 
 

@@ -27,6 +27,7 @@ from .api import Capabilities
 from .dialect import external_holders
 from .inspector import Inspection, InspectionError
 from .journal import Journal, JournalError
+from .plugin_log import error_fields
 from .staging import Staged, StagingError
 from .transport import HttpError, TransportError
 
@@ -205,7 +206,10 @@ class Choice:
 
 @dataclass(frozen=True)
 class Outcome:
-    """``accepted``, ``cancelled``, ``refused`` or ``unknown`` (a request went out and its answer did not come)."""
+    """``accepted``, ``cancelled``, ``refused`` or ``unknown`` (a request went out and its answer did not come).
+
+    ``failure`` is what the plugin's log may say about a local step that failed (``plugin_log.error_fields``: the
+    class, an OS error's numbers, where; a journal refusal's stable reason) -- never shown, never a message."""
 
     result: str
     code: str
@@ -213,6 +217,7 @@ class Outcome:
     operation_id: str | None = None
     library_file_id: int | None = None
     answer: dict | None = None
+    failure: dict | None = None
 
 
 class Cancelled(Exception):
@@ -371,7 +376,9 @@ def send(
             cancelled=cancel.is_set,
         )
     except StagingError as exc:
-        return Outcome("cancelled", "cancelled") if exc.code == "cancelled" else _refused(exc.code)
+        if exc.code == "cancelled":
+            return Outcome("cancelled", "cancelled")
+        return _refused(exc.code, failure=error_fields(exc.__cause__) if exc.__cause__ is not None else None)
     try:
         return _staged(request, staged, client, capabilities, journal, gate, cancel, choose, report,
                        answer_deadline, poll_seconds, upload_wait)  # fmt: skip
@@ -406,7 +413,7 @@ def _staged(request, staged, client, capabilities, journal, gate, cancel, choose
             staged.filename, staged.sha256, origin=request.origin, plates=chosen, target=request.target.wire()
         )
     except (JournalError, OSError) as exc:
-        return _refused(_journal_code(exc))  # not written down: nothing is sent
+        return journal_refused(exc)  # not written down: nothing is sent
     operation_id = record.operation_id
 
     def strict(**changes):
@@ -434,7 +441,7 @@ def _staged(request, staged, client, capabilities, journal, gate, cancel, choose
     try:
         strict(phase="uploading")
     except (JournalError, OSError) as exc:
-        return _refused(_journal_code(exc), operation_id=operation_id)
+        return journal_refused(exc, operation_id=operation_id)
     report("uploading", 0)
     try:
         with gate.slot(cancel, wait):
@@ -472,7 +479,7 @@ def _staged(request, staged, client, capabilities, journal, gate, cancel, choose
     try:
         strict(phase="submitting", body=body)
     except (JournalError, OSError) as exc:
-        return _refused(_journal_code(exc), operation_id=operation_id, library_file_id=file_id)
+        return journal_refused(exc, operation_id=operation_id, library_file_id=file_id)
     report("submitting", 100)
     try:
         status, result = client.submit(body)
@@ -500,8 +507,14 @@ def _staged(request, staged, client, capabilities, journal, gate, cancel, choose
     return _settled(result, operation_id, file_id, note)
 
 
-def _journal_code(exc: Exception) -> str:
-    return "journal_busy" if isinstance(exc, JournalError) and str(exc) == "busy" else "journal"
+def journal_refused(exc: Exception, **kwargs) -> Outcome:
+    """The journal could not write what a request needs written first: nothing goes out, and the log says why --
+    the exception's class, an OS error's numbers, or the journal's own stable reason (``busy``, ``stale``, ...)."""
+    busy = isinstance(exc, JournalError) and str(exc) == "busy"
+    failure = error_fields(exc)
+    if isinstance(exc, JournalError) and exc.args and isinstance(exc.args[0], str):
+        failure["reason"] = exc.args[0]  # a JournalError's message is one of its stable codes, never text
+    return Outcome("refused", "journal_busy" if busy else "journal", failure=failure, **kwargs)
 
 
 def uncertain(exc: HttpError) -> bool:
