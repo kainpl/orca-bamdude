@@ -410,6 +410,9 @@ def test_the_external_spool_orca_chose_is_the_one_holder_bamdude_reported():
     unused = '{"ams_id":255,"slot_id":255}'
     raw = f'[{{"ams_id":255,"slot_id":0}},{unused},{unused},{unused}]'
     assert pinned_mapping(Mapped(raw), A1_MINI) == (254, -1, -1, -1)
+    # As BamDude reports it: two nozzle entries for every printer, the second blank on one with a single nozzle.
+    reported = {**A1_MINI, "nozzles": [{"nozzle_diameter": "0.4"}, {"nozzle_type": "", "nozzle_diameter": ""}]}
+    assert pinned_mapping(Mapped(raw), reported) == (254, -1, -1, -1)
 
 
 def test_ams_slots_become_bamdudes_source_ids():
@@ -426,7 +429,10 @@ def test_an_ams_ht_is_its_own_unit_id():
     [
         ('[{"ams_id":2,"slot_id":0}]', TWO_AMS),  # a unit the fresh state does not hold
         ('[{"ams_id":1,"slot_id":3}]', TWO_AMS),  # a slot it does not hold
-        ('[{"ams_id":255,"slot_id":0}]', {"nozzles": [{}, {}], "vt_tray": [{"id": 254, "tray_type": "PLA"}]}),
+        (  # two nozzles (a second one's temperature) and one holder: Orca was shown no external spool
+            '[{"ams_id":255,"slot_id":0}]',
+            {"nozzles": [{}, {}], "temperatures": {"nozzle_2": 30.0}, "vt_tray": [{"id": 254, "tray_type": "PLA"}]},
+        ),
         ('[{"ams_id":255,"slot_id":0}]', {"nozzles": [{}], "vt_tray": [{"id": 254}, {"id": 255}]}),
         ('[{"ams_id":254,"slot_id":0}]', A1_MINI),
         ('[{"ams_id":"0","slot_id":0}]', TWO_AMS),

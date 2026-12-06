@@ -31,7 +31,11 @@ def status(**overrides):
         "layer_num": 12,
         "total_layers": 220,
         "temperatures": {"bed": 55.0, "bed_target": 55.0, "nozzle": 219.6, "nozzle_target": 220.0, "chamber": 31.0},
-        "nozzles": [{"nozzle_type": "hardened_steel", "nozzle_flow": "standard", "nozzle_diameter": "0.4"}],
+        # BamDude keeps two nozzle entries for every printer (``PrinterState.nozzles``); one nozzle leaves the second blank.
+        "nozzles": [
+            {"nozzle_type": "hardened_steel", "nozzle_flow": "standard", "nozzle_diameter": "0.4"},
+            {"nozzle_type": "", "nozzle_flow": "", "nozzle_diameter": ""},
+        ],
         "ams": [
             {
                 "id": 0,
@@ -186,6 +190,17 @@ def test_a_second_nozzle_means_no_nozzle_temperature_at_all():
     for key in ("nozzle_temper", "nozzle_target_temper", "nozzle_diameter", "nozzle_type", "device"):
         assert key not in p
     assert p["bed_temper"] == 60.0
+
+
+def test_a_blank_nozzle_entry_is_no_second_nozzle():
+    # A P1S, X1C or A1 as BamDude reports it: the second entry is blank, so the one nozzle is described -- before,
+    # OrcaSlicer's Device tab showed the bed's temperature and not the nozzle's.
+    blank = {"nozzle_type": "", "nozzle_flow": "", "nozzle_diameter": ""}
+    p = pushed(nozzles=[{"nozzle_type": "hardened_steel", "nozzle_diameter": "0.4"}, blank])
+    assert (p["nozzle_temper"], p["nozzle_target_temper"], p["nozzle_diameter"]) == (219.6, 220.0, "0.4")
+    assert p["vt_tray"]["tray_type"] == "TPU" and "device" not in p
+    p = pushed(nozzles=[blank, blank])  # nothing known of the nozzle yet: its temperature still is
+    assert p["nozzle_temper"] == 219.6 and "nozzle_diameter" not in p
 
 
 def test_a_second_nozzle_temperature_alone_also_means_two_nozzles():

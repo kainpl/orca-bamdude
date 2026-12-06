@@ -182,13 +182,25 @@ def _ams(units, tray_now, extruders, two_nozzles: bool) -> dict | None:
     return out
 
 
+def _known_nozzle(entry) -> bool:
+    return isinstance(entry, dict) and any(
+        entry.get(key) not in (None, "") for key in ("nozzle_type", "nozzle_flow", "nozzle_diameter")
+    )
+
+
 def _single_nozzle(status: dict) -> dict | None:
-    """The one nozzle's facts, or ``None`` when the printer has two (or says nothing)."""
+    """The one nozzle's facts, or ``None`` when the printer has two (an empty dict when nothing is known of it).
+
+    BamDude keeps two nozzle entries for every printer (``PrinterState.nozzles``), the second blank on a printer with
+    one nozzle: only an entry BamDude knows something about counts. Counting the blank one made every P1, X1 and A1 a
+    printer with two nozzles that could not be described, so OrcaSlicer was told of neither its nozzle, AMS nor
+    external spool."""
     temps = status.get("temperatures") if isinstance(status.get("temperatures"), dict) else {}
     nozzles = status.get("nozzles") if isinstance(status.get("nozzles"), list) else []
-    if len(nozzles) > 1 or "nozzle_2" in temps or "nozzle_2_target" in temps:
+    known = [entry for entry in nozzles if _known_nozzle(entry)]
+    if len(known) > 1 or "nozzle_2" in temps or "nozzle_2_target" in temps:
         return None
-    return nozzles[0] if nozzles and isinstance(nozzles[0], dict) else {}
+    return known[0] if known else {}
 
 
 def _temp_word(current: float, target: float) -> int:

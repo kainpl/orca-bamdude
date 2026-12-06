@@ -80,7 +80,9 @@ API. User docs are `README.md` (en) and `README.uk.md` (uk); keep both in step w
   `model_code` is announced or found.
 - `dialect.py` — BamDude facts as the SSDP announcement, the `get_version` reply (`ota` only with a real firmware)
   and `push_status`, every key typed as the rc parser reads it; what is unknown is not sent, a printer BamDude cannot
-  reach pushes only the keys true of the plugin, a second nozzle gets no single-extruder nozzle field, no report
+  reach pushes only the keys true of the plugin, a second nozzle gets no single-extruder nozzle field (⚠️ BamDude
+  reports two `nozzles` entries for every printer, the second blank on one with a single nozzle: only an entry it
+  knows something about counts), no report
   carries a `job_id`. AMS per rc `DevFilaSystemParser`: type and extruder in `info`, AMS HT's own presence bits, a
   slot present by the firmware's bit (`exists`) and never by its filament profile. Two extruders get rc
   `parse_new_info`'s object -- `device.extruder` (both, every key `ParseV2_0` reads unchecked), `device.nozzle` (the

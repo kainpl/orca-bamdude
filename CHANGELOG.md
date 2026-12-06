@@ -6,6 +6,10 @@
   could not write its history, so nothing was sent": a Plugin Hub installation keeps its data deeper in OrcaSlicer's
   folder, and the temporary file the history is written through ran past the 260-character path limit OrcaSlicer
   works within on Windows. The plugin's own file names are shorter now. Nothing was sent by the refused attempts.
+- **A printer with one nozzle shows its nozzle, AMS and external spool in OrcaSlicer.** BamDude reports two nozzle
+  entries for every printer, the second one empty on a P1, X1 or A1, and the plugin took that for a printer with
+  two extruders it could not describe -- so the Device tab showed the bed's temperature and the file, and the Print
+  dialog had no AMS to match filament to. An empty entry no longer counts as a nozzle.
 
 ## [1.0.0] - 2026-12-06
 
