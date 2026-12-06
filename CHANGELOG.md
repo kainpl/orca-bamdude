@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- **Sending works from a Plugin Hub installation on Windows.** Every Print and Send was refused with "the plugin
+  could not write its history, so nothing was sent": a Plugin Hub installation keeps its data deeper in OrcaSlicer's
+  folder, and the temporary file the history is written through ran past the 260-character path limit OrcaSlicer
+  works within on Windows. The plugin's own file names are shorter now. Nothing was sent by the refused attempts.
+
 ## [1.0.0] - 2026-12-06
 
 The first stable release. It needs BamDude 0.7.4 or newer, the first release with the slicer connector; putting

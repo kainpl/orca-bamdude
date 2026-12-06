@@ -116,6 +116,49 @@ def test_only_a_uuid_names_a_record_file(tmp_path):
         journal.load("../../escape")
 
 
+# A Plugin Hub install's storage on Windows (``plugin_data/_subscribed/<user>/<uuid>``) under a 20-character profile
+# name. OrcaSlicer's executable declares no ``longPathAware``, so its embedded Python cannot open a path past
+# MAX_PATH (259 characters) whatever the registry says.
+PLUGIN_HUB_STORAGE = (
+    "C:\\Users\\" + "u" * 20 + "\\AppData\\Roaming\\OrcaSlicer\\orca_plugins\\plugin_data\\_subscribed\\"
+    + str(uuid.UUID(int=1)) + "\\" + str(uuid.UUID(int=2))
+)  # fmt: skip
+MAX_PATH = 259
+# The longest name the journal keeps: a record, ``journal/<namespace>/<operation id>.json``.
+RECORD = len(os.path.join("journal", "0" * 32, f"{uuid.UUID(int=0)}.json"))
+
+
+def test_no_path_written_under_the_storage_is_longer_than_a_record(tmp_path, monkeypatch):
+    """A temporary or staged name never outgrows a record's: a Plugin Hub storage on Windows leaves no room
+    (every send was refused "could not write its history" -- the record's temporary file was past MAX_PATH)."""
+    root = str(tmp_path / "storage")
+    written = []
+    original_open, original_replace = open, os.replace
+
+    def opening(path, mode="r", *args, **kwargs):
+        if any(flag in mode for flag in "wax+") and str(path).startswith(root):
+            written.append(str(path))
+        return original_open(path, mode, *args, **kwargs)
+
+    def replacing(src, dst):
+        written.append(str(dst))
+        return original_replace(src, dst)
+
+    monkeypatch.setattr("builtins.open", opening)
+    monkeypatch.setattr(os, "replace", replacing)
+    source = tmp_path / "part.gcode.3mf"
+    source.write_bytes(b"PK" + b"x" * 100)
+    stage(str(source), os.path.join(root, "staging"), 1 << 20)
+    journal = Journal(root, ("server", "epoch", "key"))
+    record = journal.create("part.gcode.3mf", "e" * 64)
+    journal.update(record.operation_id, lambda stored: setattr(stored, "phase", "uploading"))
+    monkeypatch.undo()
+
+    longest = max(len(path) - len(root) - 1 for path in written)
+    assert longest <= RECORD
+    assert len(PLUGIN_HUB_STORAGE) + 1 + RECORD <= MAX_PATH
+
+
 def test_two_sends_of_the_same_bytes_each_keep_their_own_copy(tmp_path):
     # Orca's Print and the tab may stage the same file at once; one ending must not take the other's copy.
     from orca_bamdude.staging import discard, stage

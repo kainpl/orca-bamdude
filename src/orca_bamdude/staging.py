@@ -45,7 +45,7 @@ def stage(
     filename: str | None = None,
     cancelled: Callable[[], bool] | None = None,
 ) -> Staged:
-    """Copy ``source`` into ``staging_dir`` as ``<sha256>.<token>.3mf`` (one copy per send) and return it; the partial copy never survives."""
+    """Copy ``source`` into ``staging_dir`` as ``<sha256 prefix>.<token>.3mf`` (one copy per send) and return it; the partial copy never survives."""
     try:
         before = os.stat(source)
     except OSError as exc:
@@ -82,8 +82,9 @@ def stage(
             raise StagingError("source_changed")
         sha = digest.hexdigest()
         # One copy per send, even of the same bytes: Orca's Print and the tab may stage one file at once, and the
-        # end of one must not remove what the other still uploads.
-        final = os.path.join(staging_dir, f"{sha}.{uuid.uuid4().hex[:12]}.3mf")
+        # end of one must not remove what the other still uploads. The name is no longer than a journal record's:
+        # a Plugin Hub install's storage on Windows leaves no more room (MAX_PATH; OrcaSlicer is not long-path aware).
+        final = os.path.join(staging_dir, f"{sha[:16]}.{uuid.uuid4().hex[:12]}.3mf")
         locking.replace(partial, final)
     except StagingError:
         _remove(partial)

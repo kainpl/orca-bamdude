@@ -65,7 +65,10 @@ API. User docs are `README.md` (en) and `README.uk.md` (uk); keep both in step w
 - `api.py` — the connector contract on top of the transport.
 - `inspector.py` — bounded reading of a sliced `.gcode.3mf` (plates by their `index` metadata child).
 - `staging.py` — the plugin-owned hashed copy. `journal.py` — atomic per-operation records, written by revision
-  under a folder lock.
+  under a folder lock. ⚠️ No name written in the storage folder is longer than a journal record's
+  (`journal/<namespace>/<operation id>.json`), temporary files included: OrcaSlicer's executable is not long-path
+  aware, and a Plugin Hub install's storage on Windows leaves no more room under MAX_PATH
+  (`test_no_path_written_under_the_storage_is_longer_than_a_record`).
 - `camera_relay.py` — the loopback relay OrcaSlicer's FFmpeg plays the camera from (`/<secret>/<printer identity>` on
   127.0.0.1); the upstream and its credentials stay in the client. Admission is its owner's (`admits`), asked at every
   request, upstream open and renewal.

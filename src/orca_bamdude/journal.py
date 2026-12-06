@@ -78,7 +78,9 @@ def _folder_name(namespace: tuple[str, str, str]) -> str:
 
 
 def _write_atomic(path: str, payload: dict) -> None:
-    partial = f"{path}.{uuid.uuid4().hex}.tmp"
+    # A short name of its own, never ``<record>.<token>.tmp``: OrcaSlicer's executable is not long-path aware, and a
+    # Plugin Hub install's storage on Windows leaves room for a record's name, not for anything longer (MAX_PATH).
+    partial = os.path.join(os.path.dirname(path), f".{uuid.uuid4().hex[:16]}.tmp")
     with open(partial, "w", encoding="utf-8") as handle:
         json.dump(payload, handle, ensure_ascii=False, sort_keys=True)
         handle.flush()
