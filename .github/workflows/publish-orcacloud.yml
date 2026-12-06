@@ -1,0 +1,86 @@
+name: Publish to Orca Cloud
+
+# Sends a stable release to Orca Cloud's Plugin Hub when the release is published. release.yml leaves a stable
+# version's release a draft; the maintainer's publication of it (`gh release edit v<version> --draft=false --latest`,
+# or *Publish release* on GitHub) starts this workflow. Orca Cloud takes the OIDC token of such a run: its wiki
+# (cloud.orcaslicer.com/wiki, "Publish from GitHub") publishes on `release: published`, and the token of a run the
+# tag started was refused (HTTP 401, 1.0.1). GitHub starts no workflow for a release GITHUB_TOKEN published, so the
+# publication is a person's.
+#
+# A release's run uses this file as it is in the tag's commit. What goes there: the release's own wheel, checked
+# against its SHA256SUMS; the release's notes (CHANGELOG.md) cut to 4000 bytes at a whole entry; docs/orca-cloud.md as
+# the listing's description, which every release replaces. The repository variable ORCACLOUD_PUBLISH_URL holds the
+# listing's "Release workflow URL for this plugin" (Plugins > Shared > the plugin > Edit plugin > GitHub publishing,
+# where this repository is connected); without it nothing runs. No secret: the credential is GitHub's OIDC token.
+# Orca Cloud takes X.Y.Z versions only, so a pre-release never goes there.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: orcacloud-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: ${{ !github.event.release.prerelease && vars.ORCACLOUD_PUBLISH_URL != '' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read # the release's files
+      id-token: write # the OIDC token Orca Cloud takes
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the branch history, to prove the tag is on main
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Check the tag and write the notes
+        id: prep
+        run: |
+          mkdir -p dist
+          python tools/release.py prepare --tag "$GITHUB_REF_NAME" --notes dist/notes.md >> "$GITHUB_OUTPUT"
+      - name: A stable version, from main
+        env:
+          PRERELEASE: ${{ steps.prep.outputs.prerelease }}
+        run: |
+          if [ "$PRERELEASE" != "false" ]; then
+            echo "::error::$GITHUB_REF_NAME is a pre-release version; Orca Cloud takes X.Y.Z versions only"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME is a stable version but its commit is not on main"
+            exit 1
+          fi
+      - name: The release's wheel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir release \
+            --pattern orca_bamdude_any.whl --pattern SHA256SUMS
+          (cd release && sha256sum -c SHA256SUMS)
+      - name: Publish to Orca Cloud
+        env:
+          PUBLISH_URL: ${{ vars.ORCACLOUD_PUBLISH_URL }}
+          LINK: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          python tools/release.py orcacloud --notes dist/notes.md --description docs/orca-cloud.md \
+            --link "$LINK" > dist/orcacloud.json
+          oidc_token="$(curl -sS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=orcacloud" | jq -r .value)"
+          # --form-string: -F would read a ";" in the notes as the start of its own options.
+          status="$(curl -sS -o response.json -w '%{http_code}' \
+            -H "Authorization: Bearer $oidc_token" \
+            --form-string "metadata=$(cat dist/orcacloud.json)" \
+            -F "files=@release/orca_bamdude_any.whl" \
+            "$PUBLISH_URL")"
+          if [ "$status" != "201" ]; then
+            # Only the error: the rest of the answer holds the automated check, for the listing's owner (wiki).
+            echo "::error::Orca Cloud did not publish: HTTP $status $(jq -r '.error // empty' response.json)"
+            exit 1
+          fi
+          jq -c --arg status "$status" '{status: $status, version, level: .security.level}' response.json

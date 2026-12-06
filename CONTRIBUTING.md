@@ -33,10 +33,12 @@ versions. To release:
    `[Unreleased]` above it.
 3. A pre-release is tagged on `dev`; a stable release is tagged on `main` after `dev` is fast-forwarded into it.
    Push the tag `v<version>`.
+4. A stable release is left a draft: once the `Release` workflow has finished, publish it
+   (`gh release edit v<version> --draft=false --latest`, or *Publish release* on GitHub).
 
-The `Release` workflow then runs the whole CI, checks that the tag, the version and the changelog agree, and
-publishes the wheel with its `SHA256SUMS`. Tags are never moved or deleted: a broken release is followed by the next
-version.
+The `Release` workflow runs the whole CI, checks that the tag, the version and the changelog agree, and makes the
+release with the wheel and its `SHA256SUMS`: a pre-release published, a stable release as a draft. Tags are never
+moved or deleted: a broken release is followed by the next version.
 
 ### Orca Cloud's Plugin Hub
 
@@ -57,5 +59,13 @@ and *Publish from GitHub*):
    plugin* and store it as the repository variable `ORCACLOUD_PUBLISH_URL`
    (`gh variable set ORCACLOUD_PUBLISH_URL --repo kainpl/orca-bamdude --body <url>`).
 
-From then on the `Release` workflow publishes every stable version there through GitHub's OIDC token: no secret is
-stored. Without the variable the step is skipped. The icon stays as set in *Edit plugin*.
+From then on publishing a stable release's draft starts the `Publish to Orca Cloud` workflow
+(`publish-orcacloud.yml`), which sends the release's own wheel there through GitHub's OIDC token: no secret is
+stored. Orca Cloud refused the token of the `Release` workflow's own run, which the tag started (HTTP 401), and its
+wiki publishes from a run that a release's publication started; a release that a workflow publishes itself starts no
+other workflow. That is why a stable release waits as a draft for a person to publish it. Without the variable
+nothing is sent. The icon stays as set in *Edit plugin*.
+
+A version Orca Cloud has not taken (the run failed, or the release predates this workflow) is uploaded by hand:
+*Edit plugin*, a new version with the release's `orca_bamdude_any.whl` and its notes. Orca Cloud takes only a version
+higher than the listing's current one.

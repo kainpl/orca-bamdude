@@ -187,7 +187,7 @@ own settings name no server is offered those of the other one in the tab (`offer
 of them is asked for, used or saved until the person uses them (owner, 2026-12-05); a preset's override of the other
 one applies as it is (`_preset_override`). Only this plugin's installations count (`other_installations`: the
 wheel's fixed key, or a Plugin Hub folder holding this package), never another plugin's entry under our capability's
-name, and an entry's self-reported `plugin_version` decides nothing. A stable release also goes to Orca Cloud (`release.yml`, the
+name, and an entry's self-reported `plugin_version` decides nothing. A stable release also goes to Orca Cloud (`publish-orcacloud.yml`, the
 `ORCACLOUD_PUBLISH_URL` variable, `docs/orca-cloud.md` as the listing description; `CONTRIBUTING.md`). `tools/build_wheel.py` builds it reproducibly (sorted members, fixed
 timestamps and modes; `.gitattributes` keeps every checkout LF so a local build equals CI's).
 
@@ -195,8 +195,13 @@ timestamps and modes; `.gitattributes` keeps every checkout LF so a local build 
   Neither is force-pushed or deleted (a repository ruleset enforces it), and `v*` tags are never moved or deleted.
 - A release is a pushed `v<version>` tag: `.github/workflows/release.yml` runs the whole CI, `tools/release.py`
   checks tag = `v` + `__version__` and takes the notes from CHANGELOG.md's `## [<version>] - <date>` section, and the
-  wheel is published with its `SHA256SUMS`. A stable tag must be on `main`; pre-releases are titled
+  wheel is attached with its `SHA256SUMS`. A stable tag must be on `main`; pre-releases are titled
   `OrcaBamDude v<version> (pre-release)`. Steps: `CONTRIBUTING.md`.
+- ⚠️ A stable release is made a **draft**, and a person publishes it (`gh release edit v<version> --draft=false
+  --latest`); that `release: published` event starts `publish-orcacloud.yml`. Orca Cloud refuses an OIDC token from a
+  run the tag push started (HTTP 401 on 1.0.1, the first try), and GitHub starts no workflow for a release that
+  `GITHUB_TOKEN` published. Never move the Orca Cloud step back into `release.yml` or publish the release from a
+  workflow. A release event runs the workflow file of the tag's commit, so a fix to it reaches only later tags.
 
 ## Style
 
