@@ -2,17 +2,16 @@ name: Publish to Orca Cloud
 
 # Sends a stable release to Orca Cloud's Plugin Hub when the release is published. release.yml leaves a stable
 # version's release a draft; the maintainer's publication of it (`gh release edit v<version> --draft=false --latest`,
-# or *Publish release* on GitHub) starts this workflow. Orca Cloud takes the OIDC token of such a run: its wiki
-# (cloud.orcaslicer.com/wiki, "Publish from GitHub") publishes on `release: published`, and the token of a run the
-# tag started was refused (HTTP 401, 1.0.1). GitHub starts no workflow for a release GITHUB_TOKEN published, so the
-# publication is a person's.
+# or *Publish release* on GitHub) starts this workflow. Orca Cloud's wiki (cloud.orcaslicer.com/wiki, "Publish from
+# GitHub") publishes from such a run, on `release: published`; the token of a run the tag started was refused
+# (HTTP 401, 1.0.1). GitHub starts no workflow for a release GITHUB_TOKEN published, so the publication is a person's.
 #
 # A release's run uses this file as it is in the tag's commit. What goes there: the release's own wheel, checked
-# against its SHA256SUMS; the release's notes (CHANGELOG.md) cut to 4000 bytes at a whole entry; docs/orca-cloud.md as
-# the listing's description, which every release replaces. The repository variable ORCACLOUD_PUBLISH_URL holds the
-# listing's "Release workflow URL for this plugin" (Plugins > Shared > the plugin > Edit plugin > GitHub publishing,
-# where this repository is connected); without it nothing runs. No secret: the credential is GitHub's OIDC token.
-# Orca Cloud takes X.Y.Z versions only, so a pre-release never goes there.
+# against its SHA256SUMS and against a build of the tag; the release's notes (CHANGELOG.md) cut to 4000 bytes at a
+# whole entry; docs/orca-cloud.md as the listing's description, which every release replaces. The repository
+# variable ORCACLOUD_PUBLISH_URL holds the listing's "Release workflow URL for this plugin" (Plugins > Shared > the
+# plugin > Edit plugin > GitHub publishing, where this repository is connected); without it nothing runs. No secret:
+# the credential is GitHub's OIDC token. Orca Cloud takes X.Y.Z versions only, so a pre-release never goes there.
 on:
   release:
     types: [published]
@@ -55,13 +54,20 @@ jobs:
             echo "::error::$GITHUB_REF_NAME is a stable version but its commit is not on main"
             exit 1
           fi
-      - name: The release's wheel
+      - name: The release's wheel, as the tag builds it
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir release \
             --pattern orca_bamdude_any.whl --pattern SHA256SUMS
           (cd release && sha256sum -c SHA256SUMS)
+          # The checksum comes with the release and proves nothing about where the wheel came from; the build is
+          # reproducible (ci.yml), so a wheel the tag does not build is not sent.
+          python tools/build_wheel.py dist
+          if ! cmp -s dist/orca_bamdude_any.whl release/orca_bamdude_any.whl; then
+            echo "::error::the release's wheel is not the one $GITHUB_REF_NAME builds"
+            exit 1
+          fi
       - name: Publish to Orca Cloud
         env:
           PUBLISH_URL: ${{ vars.ORCACLOUD_PUBLISH_URL }}

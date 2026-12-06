@@ -60,8 +60,8 @@ and *Publish from GitHub*):
    (`gh variable set ORCACLOUD_PUBLISH_URL --repo kainpl/orca-bamdude --body <url>`).
 
 From then on publishing a stable release's draft starts the `Publish to Orca Cloud` workflow
-(`publish-orcacloud.yml`), which sends the release's own wheel there through GitHub's OIDC token: no secret is
-stored. Orca Cloud refused the token of the `Release` workflow's own run, which the tag started (HTTP 401), and its
+(`publish-orcacloud.yml`), which sends the release's own wheel there, once a build of the tag equals it, through
+GitHub's OIDC token: no secret is stored. Orca Cloud refused the token of the `Release` workflow's own run, which the tag started (HTTP 401), and its
 wiki publishes from a run that a release's publication started; a release that a workflow publishes itself starts no
 other workflow. That is why a stable release waits as a draft for a person to publish it. Without the variable
 nothing is sent. The icon stays as set in *Edit plugin*.
