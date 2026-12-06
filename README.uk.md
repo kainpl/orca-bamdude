@@ -46,9 +46,11 @@ BamDude приймає друк і через Віртуальний принт�
 
 ## Встановлення й оновлення
 
-**З Plugin Hub в OrcaSlicer.** Коли в OrcaSlicer виконано вхід в Orca Cloud, *Plugins → Install plugin* відкриває
-Plugin Hub у браузері: знайдіть OrcaBamDude і підпишіться. Повернувшись у *Plugins*, натисніть *Refresh*, якщо його
-ще немає в списку, і позначте *Activate*. Нові версії приходять через Plugin Hub.
+**З Plugin Hub в OrcaSlicer.** Коли в OrcaSlicer виконано вхід в Orca Cloud, відкрийте
+[OrcaBamDude у Plugin Hub](https://cloud.orcaslicer.com/app/plugins/plugin-hub?search=OrcaBamDude) і підпишіться.
+*Plugins → Install plugin* в OrcaSlicer теж відкриває Plugin Hub; знайдіть там OrcaBamDude. Повернувшись у
+*Plugins*, натисніть *Refresh*, якщо його ще немає в списку, і позначте *Activate*. Нові версії приходять через
+Plugin Hub.
 
 **З файлу.** Завантажте `orca_bamdude_any.whl` з [Releases](https://github.com/kainpl/orca-bamdude/releases),
 звірте його з `SHA256SUMS` випуску й установіть в OrcaSlicer: *Plugins → Install local plugin*. Оновлення — файл
