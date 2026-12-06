@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-06
+
 - **Sending works from a Plugin Hub installation on Windows.** Every Print and Send was refused with "the plugin
   could not write its history, so nothing was sent": a Plugin Hub installation keeps its data deeper in OrcaSlicer's
   folder, and the temporary file the history is written through ran past the 260-character path limit OrcaSlicer
