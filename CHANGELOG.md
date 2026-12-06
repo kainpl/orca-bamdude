@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-06
+
+- **OrcaSlicer's Plugin Hub gets 1.0.1's fixes.** 1.0.1 reached GitHub Releases only; this version is the same
+  plugin, published to the Plugin Hub as well. Sending works from a Plugin Hub installation on Windows, a printer with
+  one nozzle shows its nozzle, AMS and external spool, and the plugin's log says why it could not write its history
+  or copy the file. The details are under 1.0.1.
+
 ## [1.0.1] - 2026-12-06
 
 - **Sending works from a Plugin Hub installation on Windows.** Every Print and Send was refused with "the plugin
