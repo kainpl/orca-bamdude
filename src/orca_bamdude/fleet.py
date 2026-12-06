@@ -40,8 +40,17 @@ run under the publication lock, as every change that voids an admission does: a 
 an intent's decision and its answer, and a take-down decided on an older state cannot take a newer admission of the
 same printer with it -- the relay's target is a value, and only that order tells two equal values apart (fix2 R2).
 
+**Commands** (device-controls r1). What the Device tab sends -- a printer message through ``send_message`` or one of
+the agent's ``command_*`` methods -- is translated by ``control`` into one call of a BamDude printer door, as it is:
+nothing waits for a second message and nothing is guessed. A message with no door answers -7010 (Orca's "not
+supported" dialog), a door the key's rights do not open -7020 and nothing is sent; a command goes only to the
+connected, fresh device and runs on the controller's own thread, so a slow server never holds the UI. The door
+decides; its refusal is shown as the server's own sentence. A K-profile read answers Orca's ``extrusion_cali_get``
+through the same stamped hand-over as a status, and every command wakes the next status read. A rebind or a
+disconnect drops what waits.
+
 **Shutdown** (R3). ``stop`` closes the current client first -- every read in flight ends and none starts -- then the
-relay, the reads' threads and the loop, within one deadline.
+relay, the reads' threads, the command thread and the loop, within one deadline.
 """
 
 from __future__ import annotations
@@ -53,7 +62,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from . import dialect
+from . import control, dialect
 from .api import Capabilities, ConnectorClient
 from .camera_relay import Target
 from .devices import Binding, Device, DeviceMap, dev_id, device_map
@@ -69,7 +78,8 @@ BATCH = 100  # the server's status batch size
 LOOP_SECONDS = 0.25
 JOIN_SECONDS = 5.0
 OK, FAILED = 0, 1  # rc ConnectStatus: Ok = 0, Failed = 1; Lost (2) is never sent
-ERR_NOT_SUPPORTED = -7010
+ERR_NOT_SUPPORTED = control.NOT_SUPPORTED
+ERR_NOT_SENT = -1  # rc publish_json logs it and shows nothing: the command did not go out
 _REPLIED = {"pushall", "push_status", "get_version"}
 _BLOCKED_MESSAGE = {"held": "connect.restart", "needs_restart": "connect.restart"}
 
@@ -199,6 +209,12 @@ class Fleet:
         self.tab_demand: Callable[[], bool] | None = None
         # ``log(event, **fields)``: the plugin's log (``plugin_log``); codes and names only, never an address.
         self.log: Callable[..., None] = lambda _event, **_fields: None
+        # ``notify(text)``: a warning the person sees (the Runtime's notifier); a refused printer command says why.
+        self.notify: Callable[[str], None] | None = None
+        # The Device tab's controls (vault spec orca-bamdude-device-controls r1): BamDude's doors, on their own thread.
+        self.controller = control.Controller(
+            log=lambda event, **fields: self.log(event, **fields), refused=self._refused
+        )
         self.on_view: Callable | None = None
         self._tab_wanted = False
         self._view_once = False
@@ -239,6 +255,7 @@ class Fleet:
                 self.poller.configure(generation=snapshot.generation, poll_min_seconds=0)
                 stamp = self._stamp_locked()
             _close(old)  # the older generation's reads end now; their answers would be dropped anyway
+            self.controller.drop()  # and no command waiting under it goes out
             self._revoke_camera_address()
         if refused is not None:
             self._emit("local_connect", stamp, FAILED, *refused)
@@ -359,12 +376,13 @@ class Fleet:
                 self._status, self._status_at = None, None
                 self._camera = None
             self._take_camera_down()  # under the publication lock: never after a newer admission (fix2 R2)
+        self.controller.drop()
         self._update_wants()
         return OK
 
     def command(self, device_id: str, json_str: str) -> int:
-        """``send_message[_to_printer]``: a report from the cache (only while fresh), the access code echoed back,
-        anything else not supported -- the Device tab controls nothing on a farm printer."""
+        """``send_message[_to_printer]``: a report from the cache (only while fresh), the access code echoed back, a
+        control translated into its BamDude door (``control.translate``), anything else not supported."""
         try:
             body = json.loads(json_str)
         except (TypeError, ValueError):
@@ -376,6 +394,7 @@ class Fleet:
             mine = self._target is not None and self._target.dev_id == device_id and self._connected
             fresh = mine and self._fresh_locked()
             code, firmware = self._access_code, self._firmware
+            status = dict(self._status or {}) if fresh else None
             stamp = self._stamp_locked(self._target, connected=True) if mine else None
             fresh_stamp = self._stamp_locked(self._target, connected=True, fresh=True) if fresh else None
         if section == "system" and command == "get_access_code":
@@ -389,7 +408,62 @@ class Fleet:
                     self._emit("local_message", fresh_stamp, device_id, dialect.version_reply(firmware))
                 self._push(force=True)
             return OK
-        return ERR_NOT_SUPPORTED
+        if not isinstance(inner, dict):
+            return ERR_NOT_SUPPORTED
+        request = control.translate(section, inner, status)
+        if request is None:
+            if command:
+                self.log("control_not_supported", command=command)
+            return ERR_NOT_SUPPORTED
+        return self.control(device_id, request)
+
+    # -- the Device tab's controls ---------------------------------------------------------------------------------
+
+    def control(self, device_id: str, request: control.Request) -> int:
+        """One translated control for ``device_id``: queued for its door when the key may use it and the device is
+        the connected, fresh one; 0 at once (the result shows in the next report). ``NOT_AVAILABLE`` when the server
+        does not let this key do it -- an older server, or a key without the right -- and nothing is sent."""
+        with self._lock:
+            capabilities = self._capabilities
+            device = self._target
+            mine = device is not None and device.dev_id == device_id and self._connected and self._fresh_locked()
+            client = self._client
+            stamp = self._stamp_locked(device, connected=True, fresh=True) if mine else None
+            reply_stamp = self._stamp_locked(device, connected=True) if mine else None
+        if capabilities is None or not capabilities.allows(request.feature):
+            self.log("control_not_allowed", command=request.command, feature=request.feature)
+            return control.NOT_AVAILABLE
+        if stamp is None or client is None:
+            self.log("control_not_connected", command=request.command)
+            return ERR_NOT_SENT
+        job = control.Job(
+            request,
+            client,
+            device.printer_id,
+            device.identity,
+            device_id,
+            admitted=lambda: self._still(stamp),
+            done=lambda req, answer: self._controlled(req, answer, reply_stamp, device_id),
+        )
+        if not self.controller.submit(job):
+            self.log("control_queue_full", command=request.command)
+            return ERR_NOT_SENT
+        return OK
+
+    def _controlled(self, request: control.Request, answer, stamp: _Stamp, device_id: str) -> None:
+        """After a door answered: the reply Orca waits for, if any, and the next status read soon."""
+        if request.reply == control.K_TABLE:
+            reply = control.k_table_reply(answer, request.reply_args)
+            self._emit("local_message", stamp, device_id, json.dumps(reply))
+        self.poller.wake("status")
+
+    def _refused(self, _command: str, message: str) -> None:
+        if self.notify is None or self.context.closed:
+            return
+        if message:
+            self.notify(self.say("control.refused").replace("{reason}", message))
+        else:
+            self.notify(self.say("control.failed"))
 
     # -- the camera (R1) -------------------------------------------------------------------------------------------------
 
@@ -808,8 +882,8 @@ class Fleet:
         self._stop.set()
         with self._lock:
             loop, client = self._loop, self._client
-        _close(client)
-        ended = True
+        _close(client)  # a command in flight ends with it
+        ended = self.controller.stop(max(0.0, deadline - time.monotonic()))
         if self.relay is not None:
             ended = self.relay.stop(max(0.0, deadline - time.monotonic())) and ended
         ended = self.poller.stop(max(0.0, deadline - time.monotonic())) and ended

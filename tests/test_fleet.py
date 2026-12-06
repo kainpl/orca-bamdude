@@ -56,6 +56,7 @@ class Server:
             {"id": 2, "name": "Unknown model", "connector_identity": OTHER, "model_code": None},
         ]
         self.statuses = {1: self.status()}
+        self.answers = {}  # a door's path -> its answer
         self.fail = {}  # method -> exception to raise once
 
     @staticmethod
@@ -113,6 +114,11 @@ class Client:
     def open_camera(self, printer_id, identity):
         self.server.calls.append(("camera", printer_id, identity, self.base_url))
         return "stream"
+
+    def printer_request(self, printer_id, identity, method, path, *, query=(), body=None):
+        self.server.calls.append(("door", printer_id, identity, method, path, dict(query), body))
+        self.server._maybe_fail("door")
+        return self.server.answers.get(path, {"success": True})
 
 
 class Relay:
@@ -608,12 +614,103 @@ def test_the_access_code_is_echoed(rig):
 
 
 @pytest.mark.parametrize(
-    "body", [{"print": {"command": "pause"}}, {"print": {"command": "gcode_line", "param": "G28"}}, {}, "nope", None]
+    "body",
+    [{"print": {"command": "buzzer_ctrl"}}, {"print": {"command": "gcode_line", "param": "G28"}}, {}, "nope", None],
 )
 def test_any_other_command_is_not_supported(rig, body):
+    rig.server.features["printer_control"] = True
     device = rig.connected()
     assert rig.fleet.command(device, json.dumps(body) if body is not None else "{") == -7010
     assert rig.take() == []
+    assert not [c for c in rig.requests() if c[0] == "door"]
+
+
+# -- the Device tab's controls (vault spec orca-bamdude-device-controls r1) --------------------------------------------
+
+LIGHT_ON = {"system": {"command": "ledctrl", "led_node": "chamber_light", "led_mode": "on"}}
+
+
+def inline(rig):
+    """The controller's thread replaced by the caller's: a submitted command is sent at once."""
+    controller = rig.fleet.controller
+    controller.submit = lambda job: (controller._send(job), True)[1]
+    notices = []
+    rig.fleet.notify = notices.append
+    return notices
+
+
+def doors(rig):
+    return [c[1:] for c in rig.requests() if c[0] == "door"]
+
+
+def test_a_control_goes_to_its_door_for_the_printer_the_identity_names(rig):
+    rig.server.features["printer_control"] = True
+    device = rig.connected()
+    inline(rig)
+    assert rig.fleet.command(device, json.dumps(LIGHT_ON)) == 0
+    assert doors(rig) == [(1, IDENTITY, "POST", "chamber-light", {"on": True}, None)]
+
+
+def test_a_key_without_the_right_is_told_before_anything_is_sent(rig):
+    device = rig.connected()  # the server does not let this key control the printer
+    inline(rig)
+    assert rig.fleet.command(device, json.dumps(LIGHT_ON)) == -7020
+    assert doors(rig) == []
+
+
+def test_a_stale_or_foreign_device_gets_no_command(rig):
+    rig.server.features["printer_control"] = True
+    device = rig.connected()
+    inline(rig)
+    assert rig.fleet.command("bamdude-someone-else", json.dumps(LIGHT_ON)) == -1
+    rig.clock.advance(STALE_SECONDS + 1)
+    assert rig.fleet.command(device, json.dumps(LIGHT_ON)) == -1
+    assert doors(rig) == []
+
+
+def test_a_command_queued_before_a_rebind_is_not_sent_under_the_next_generation(rig):
+    rig.server.features["printer_control"] = True
+    device = rig.connected()
+    sent = []
+    rig.fleet.controller.submit = lambda job: sent.append(job) or True
+    assert rig.fleet.command(device, json.dumps(LIGHT_ON)) == 0
+    rig.fleet.rebind(snapshot(2))
+    rig.fleet.controller._send(sent[0])
+    assert doors(rig) == []
+
+
+def test_the_k_table_is_answered_as_the_printers_reply(rig):
+    rig.server.features["kprofiles_read"] = True
+    rig.server.answers["kprofiles/"] = {
+        "profiles": [{"slot_id": 2, "filament_id": "GFA00", "name": "PLA", "k_value": "0.02", "n_coef": "0"}]
+    }
+    device = rig.connected()
+    inline(rig)
+    ask = {"print": {"command": "extrusion_cali_get", "filament_id": "", "nozzle_diameter": "0.4", "sequence_id": "9"}}
+    assert rig.fleet.command(device, json.dumps(ask)) == 0
+    assert doors(rig) == [(1, IDENTITY, "GET", "kprofiles/", {"nozzle_diameter": "0.4"}, None)]
+    (event,) = rig.take("local_message")
+    reply = json.loads(event[2])["print"]
+    assert reply["command"] == "extrusion_cali_get" and reply["filaments"][0]["cali_idx"] == 2
+
+
+def test_a_refusal_shows_the_servers_sentence(rig):
+    rig.server.features["printer_control"] = True
+    device = rig.connected()
+    notices = inline(rig)
+    rig.server.fail["door"] = HttpError(409, "http_error", "No filament change is running")
+    assert rig.fleet.command(device, json.dumps({"print": {"command": "ams_control", "param": "abort"}})) == 0
+    assert notices == ["<control.refused>"]  # the rig's sentences are their keys; the server's text fills {reason}
+
+
+def test_the_agents_own_command_methods_take_the_same_way(rig):
+    from orca_bamdude import control
+
+    rig.server.features["printer_control"] = True
+    device = rig.connected()
+    inline(rig)
+    assert rig.fleet.control(device, control.set_bed(60)) == 0
+    assert doors(rig) == [(1, IDENTITY, "POST", "temperature", {"part": "bed", "target": 60}, None)]
 
 
 def test_a_command_for_another_device_is_not_answered(rig):

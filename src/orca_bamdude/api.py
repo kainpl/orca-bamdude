@@ -90,6 +90,19 @@ class ConnectorClient:
             query={"fps": fps},
         )
 
+    def printer_request(self, printer_id: int, identity: str, method: str, path: str, *, query=(), body=None):
+        """One of the printer's doors (``/api/v1/printers/{id}/<path>``), for the printer the identity names only: a
+        number that now names another printer is refused (404 ``printer_not_found``) before anything is sent."""
+        pairs = [(name, ("true" if value else "false") if isinstance(value, bool) else value) for name, value in query]
+        _status, answer = self.transport.request_json(
+            method,
+            f"/api/v1/printers/{int(printer_id)}/{path}",
+            query=pairs or None,
+            body=body,
+            headers={"X-BamDude-Printer-Identity": identity},
+        )
+        return answer
+
     def camera_snapshot(self, printer_id: int, identity: str, *, max_bytes: int = 4 * 1024 * 1024) -> tuple[str, bytes]:
         """One frame of the printer's camera (the tab's snapshot, spec r2 §8.2), bounded; for the printer the identity
         names only, as the stream is."""

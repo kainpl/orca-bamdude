@@ -315,5 +315,9 @@
     "unavailable": "{file}: BamDude can no longer follow a job: {reason}",
     "ended": "{file} is no longer followed: {reason}",
     "paused": "Following sends is paused: {reason} Open the BamDude tab to follow again."
+  },
+  "control": {
+    "refused": "BamDude did not run the printer command: {reason}",
+    "failed": "The printer command did not reach BamDude. Check the connection in the BamDude tab."
   }
 }

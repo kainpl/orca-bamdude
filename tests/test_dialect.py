@@ -603,3 +603,51 @@ def test_wrongly_typed_fields_are_dropped_not_converted():
         assert key not in p
     assert "nozzle_type" not in p and "nozzle_diameter" not in p
     assert "tray_now" not in p["ams"]
+
+
+# -- what the Device tab's buttons show --------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("on", "mode"), [(True, "on"), (False, "off")])
+def test_a_chamber_light_the_printer_reported_is_the_lights_report(on, mode):
+    p = pushed(has_chamber_light=True, chamber_light=on)
+    assert p["lights_report"] == [{"node": "chamber_light", "mode": mode}]
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {},
+        {"has_chamber_light": False, "chamber_light": True},
+        {"has_chamber_light": True, "chamber_light": None},
+        {"has_chamber_light": 1, "chamber_light": True},
+    ],
+)
+def test_no_light_is_reported_unless_the_printer_reported_one(overrides):
+    assert "lights_report" not in pushed(**overrides)
+
+
+@pytest.mark.parametrize("level", [1, 2, 3, 4])
+def test_the_speed_level_is_orcas_level(level):
+    assert pushed(speed_level=level)["spd_lvl"] == level
+
+
+@pytest.mark.parametrize("level", [0, 5, "2", True, None])
+def test_an_unknown_speed_level_is_not_sent(level):
+    assert "spd_lvl" not in pushed(speed_level=level)
+
+
+def test_fan_speeds_are_the_printers_gears_as_strings():
+    p = pushed(cooling_fan_speed=100, big_fan1_speed=0, big_fan2_speed=60)
+    # rc DevFan::ParseV1_0 reads the flat fields as a gear 0-15 in a string; BamDude keeps the percentage.
+    assert (p["cooling_fan_speed"], p["big_fan1_speed"], p["big_fan2_speed"]) == ("15", "0", "9")
+
+
+@pytest.mark.parametrize("value", [None, -1, 101, "50", 50.0, True])
+def test_an_unknown_fan_speed_is_not_sent(value):
+    assert "cooling_fan_speed" not in pushed(cooling_fan_speed=value)
+
+
+def test_no_control_state_is_said_for_a_printer_the_server_cannot_reach():
+    p = pushed(connected=False, has_chamber_light=True, chamber_light=True, speed_level=2, cooling_fan_speed=50)
+    assert not {"lights_report", "spd_lvl", "cooling_fan_speed"} & set(p)

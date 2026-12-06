@@ -28,6 +28,11 @@ AMS HT 4; with no ``info`` Orca keeps its own default, AMS or AMS Lite), its ext
 unit's presence bit is its id, a slot's ``id * 4 + slot``; an AMS HT's are ``4 + (id - 128)`` and ``16 + (id - 128)``.
 A slot is present by the firmware's own bit (BamDude's ``exists``), as the printer would send it; only without it does
 BamDude's own fallback decide. A filament profile never decides presence, and a present slot without one gets none.
+
+The Device tab's buttons show what the report says: the chamber light (``lights_report``, only where BamDude saw the
+printer report one), the speed level (``spd_lvl`` 1-4) and the fans (the flat ``*_fan_speed`` gears 0-15 as strings,
+from BamDude's percentages). On a printer with two extruders Orca reads the speed level from ``cfg`` instead, which is
+sent empty, so its speed button shows no level there.
 """
 
 from __future__ import annotations
@@ -306,6 +311,37 @@ def external_holders(status) -> dict[int, dict]:
     return {holder["id"]: holder for holder in holders if _tray(holder) is not None and holder["id"] in HOLDERS}
 
 
+def two_extruders(status) -> bool:
+    """Whether Orca was told about two extruders (or would be, once BamDude can say all of it)."""
+    return isinstance(status, dict) and _sides(status)[2]
+
+
+def single_nozzle(status) -> dict | None:
+    """The one nozzle's facts, or ``None`` on a printer with two (see ``_single_nozzle``)."""
+    return _single_nozzle(status) if isinstance(status, dict) else None
+
+
+def _fan_gear(percent) -> str | None:
+    """A fan's speed as the printer's flat field (rc ``DevFan::ParseV1_0``): the gear 0-15 as a string, BamDude's
+    percentage being that gear over 15."""
+    value = _int(percent)
+    if value is None or not 0 <= value <= 100:
+        return None
+    return str(round(value * 15 / 100))
+
+
+def _controls(status: dict, p: dict) -> None:
+    """What the Device tab's buttons show: the light (rc ``lights_report``, read only for ``chamber_light``), the
+    speed level and the fans' flat speeds. A light is reported only where BamDude saw the printer report one."""
+    if status.get("has_chamber_light") is True and isinstance(status.get("chamber_light"), bool):
+        p["lights_report"] = [{"node": "chamber_light", "mode": "on" if status["chamber_light"] else "off"}]
+    level = _int(status.get("speed_level"))
+    if level in (1, 2, 3, 4):
+        p["spd_lvl"] = level
+    for key in ("cooling_fan_speed", "big_fan1_speed", "big_fan2_speed"):
+        _put(p, key, _fan_gear(status.get(key)))
+
+
 def push_status(status, *, seq: int) -> str:
     """One full report of a printer as BamDude's status describes it."""
     p: dict = {"command": "push_status", "msg": 0, "sequence_id": str(seq), "sdcard": True, "support_send_to_sd": True}
@@ -325,6 +361,7 @@ def push_status(status, *, seq: int) -> str:
     layer, layers = _int(status.get("layer_num")), _int(status.get("total_layers"))
     _put(p, "layer_num", layer if layer is not None and layer >= 0 else None)
     _put(p, "total_layer_num", layers if layers is not None and layers >= 0 else None)
+    _controls(status, p)
 
     temps, holders, two_nozzles = _sides(status)
     _put(p, "bed_temper", _number(temps.get("bed")))
@@ -347,4 +384,12 @@ def push_status(status, *, seq: int) -> str:
     return json.dumps({"print": p})
 
 
-__all__ = ["KNOWN_STATES", "external_holders", "push_status", "ssdp", "version_reply"]
+__all__ = [
+    "KNOWN_STATES",
+    "external_holders",
+    "push_status",
+    "single_nozzle",
+    "ssdp",
+    "two_extruders",
+    "version_reply",
+]

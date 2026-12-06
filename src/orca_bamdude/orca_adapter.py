@@ -24,7 +24,7 @@ from pathlib import PurePath
 
 import orca
 
-from . import __version__, choice_window, exports, jobs, locking, permits, recovery, submit, tab, ui
+from . import __version__, choice_window, control, exports, jobs, locking, permits, recovery, submit, tab, ui
 from .config import ConfigError
 from .journal import Journal
 from .service import Runtime
@@ -555,6 +555,31 @@ class BamDudeAgent(orca.printer_agent.PrinterAgentBase):
 
     def send_message_to_printer(self, dev_id, json_str, qos, flag):
         return RUNTIME.fleet.command(dev_id, json_str)
+
+    # -- the Device tab's controls that are the agent's own (rc IPrinterAgent.hpp, overridable through the
+    # trampoline's ORCA_PY_AGENT_OVERRIDE_DEFAULT): the default builds gcode and sends it through send_message; an
+    # override gets the values and asks BamDude's door. The rest keep the default: xyz_abs and auto_leveling build
+    # gcode no door takes (and no StatusPanel button binds them), select_tray and start_camera refuse.
+    def command_go_home(self, dev_id, is_printing, supports_mqtt_homing, sequence_id, lan_mode):
+        return RUNTIME.fleet.control(dev_id, control.go_home())
+
+    def command_set_bed(self, dev_id, temp, supports_mqtt_bed_ctrl, sequence_id, lan_mode):
+        return RUNTIME.fleet.control(dev_id, control.set_bed(temp))
+
+    def command_set_nozzle(self, dev_id, temp, sequence_id, lan_mode):
+        return RUNTIME.fleet.control(dev_id, control.set_nozzle(temp))
+
+    def command_axis_control(
+        self, dev_id, axis, unit, input_val, speed, is_core_xy, supports_mqtt_axis_control, sequence_id, lan_mode
+    ):
+        request = control.axis_control(axis, unit, input_val)
+        return RUNTIME.fleet.control(dev_id, request) if request is not None else ERR_NOT_SUPPORTED
+
+    def command_ams_refresh_rfid(self, dev_id, ams_id, slot_id, sequence_id, lan_mode):
+        return RUNTIME.fleet.control(dev_id, control.refresh_rfid(ams_id, slot_id))
+
+    def command_ams_calibrate(self, dev_id, ams_id, sequence_id, lan_mode):
+        return RUNTIME.fleet.control(dev_id, control.ams_calibrate(ams_id))
 
     def start_discovery(self, start, sending):
         if start:  # UI thread, after an agent switch: the first point a snapshot may be taken

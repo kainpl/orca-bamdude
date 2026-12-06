@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+- **OrcaSlicer's Device tab controls the printer through BamDude.** The chamber light, pause, resume and stop, the
+  bed, nozzle and chamber temperatures, the fans and the air duct, the print speed, homing and the axes, extruding,
+  loading and unloading the AMS, retrying or stopping a filament change, drying, RFID refresh and AMS calibration,
+  slot filament and the K-profile a slot uses, reading and editing the K-profile table, skipping objects, clearing a
+  printer error, the printer's print options and AI detectors, and its device calibrations were answered "not
+  supported" before; each now goes to the farm as one of BamDude's own printer commands, on the printer you
+  connected, and BamDude's rules decide -- a refusal comes back as a notification with BamDude's reason. They need
+  the key's Control Printer right (reading K-profiles only Read Status) and a BamDude with the printer commands for
+  slicers; without them OrcaSlicer says "This printer is not configured with the hardware this control needs." and nothing is sent. The light,
+  the speed level and the fans now show the printer's state. What BamDude has no command for stays "This control is not supported on this printer.":
+  the flashing light, the buzzer, the air filter, camera recording, timelapse and resolution, drying by humidity, raw
+  G-code, firmware, the H2C nozzle rack and the calibrations OrcaSlicer runs as a file. On a printer with two
+  extruders the speed button shows no level, and loading the external spool from the Device tab is refused.
+
 ## [1.0.2] - 2026-12-06
 
 - **OrcaSlicer's Plugin Hub gets 1.0.1's fixes.** 1.0.1 reached GitHub Releases only; this version is the same

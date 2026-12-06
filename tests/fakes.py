@@ -42,7 +42,7 @@ class Server:
                     self.wfile.write(chunk)
                     self.wfile.flush()
 
-            do_GET = do_POST = _handle
+            do_GET = do_POST = do_DELETE = _handle
 
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         if tls is not None:

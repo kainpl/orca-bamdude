@@ -241,9 +241,14 @@ class Transport:
 
     # ------------------------------------------------------------------ requests
 
-    def request_json(self, method: str, path: str, *, query=None, body: dict | None = None) -> tuple[int, object]:
+    def request_json(
+        self, method: str, path: str, *, query=None, body: dict | list | None = None, headers: dict | None = None
+    ) -> tuple[int, object]:
         encoded = json.dumps(body, separators=(",", ":")).encode("utf-8") if body is not None else None
-        headers = self._headers({"Content-Type": "application/json"} if encoded is not None else None)
+        extra = dict(headers or {})
+        if encoded is not None:
+            extra["Content-Type"] = "application/json"
+        headers = self._headers(extra)
         conn = self._open()
         try:
             response = self._send(conn, method, self._target(path, query), encoded, headers)

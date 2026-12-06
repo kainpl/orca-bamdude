@@ -314,6 +314,7 @@ class Runtime:
         self.live = LiveMonitoring(lambda: self.storage)  # "Live monitoring" (§8.2): kept across starts
         self.fleet.tab_demand = self.live.wanted
         self.fleet.log = self.log.write
+        self.fleet.notify = lambda text: self.notify("Warning", text)  # a refused printer command, said once
         self.fleet.poller.on_event = self._read_event
         # Following what was sent (§9.2-§9.4): the poll scheduler's 'tracked' channel, wanted while anything is
         # followed; the tracker classifies its own errors, so the channel never halts on one operation's.

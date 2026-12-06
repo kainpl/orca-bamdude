@@ -89,11 +89,14 @@ API. User docs are `README.md` (en) and `README.uk.md` (uk); keep both in step w
   extruders' own hotends, never a rack slot), `vir_slot` and empty `cfg`/`fun`/`aux`/`stat` -- whole or not at all:
   only with the active extruder and both temperatures; without it nothing goes on a side BamDude did not name.
   `external_holders` is what Orca was shown of the external spools; `submit.pinned_mapping` confirms against it.
+  The Device tab's button state: `lights_report` (only with `has_chamber_light`), `spd_lvl` 1-4 and the fans' flat gears 0-15
+  as strings from BamDude's percentages.
 - `fleet.py` — one connection generation's farm: capabilities + printers read together (on discovery, and every
   minute only under the tab's demand), the connected device's status every 5 s stale or not, accepted only while the
   binding still yields its `dev_id` and the status names its identity; reports every 3 s while fresh, none while
   stale; `connect_printer` answers at once and the result follows through `local_connect`; a refusal is a sentence,
-  never `"5"`/`"-1"`; jobs and the camera only for the connected fresh device. Every read carries its generation and
+  never `"5"`/`"-1"`; jobs, the camera and printer commands only for the connected fresh device (a command without
+  the key's right is -7020 and nothing is sent; a rebind or a disconnect drops what waits). Every read carries its generation and
   era; a namespace change proven by a status or by the list is a new era and rotates the relay's secret, as a rebind
   does. Every host message carries a stamp checked once more inside `HostCallbacks.call`, under its lock and the
   publication lock, to the end of the host call; every change that can void a stamp takes the publication lock and
@@ -105,6 +108,12 @@ API. User docs are `README.md` (en) and `README.uk.md` (uk); keep both in step w
   only that order keeps an older intent or take-down from touching a newer admission of the same printer. `rebind` and `stop` close the
   client: nothing of an older generation runs on. Host callbacks are the fleet's to call from its threads, never after
   the fence.
+- `control.py` — Orca's printer commands as BamDude's printer doors (device-controls r1): `translate` maps one message
+  (`send_message` sections and the agent's `command_*` builders) to one `Request` -- door, query, body, the right
+  it needs (`printer_control`, `ams_rfid`, `printer_options`, `kprofiles_read`, `kprofiles_write`) -- as it is, or `None`
+  (-7010); no waiting for a second message, no guess (an external load on two extruders is refused). `Controller`
+  runs them on its own thread: newest per device and key, at most 32 waiting, each sent only while the fleet still
+  admits it, a refusal shown as the server's sentence. `k_table_reply` is Orca's `extrusion_cali_get` answer.
 - `submit.py` — one send (spec r2 §6.2), host-independent, on a plugin thread: the writer gate before any I/O, the
   staged copy, the plates Orca's gesture means, the person's `Choice`, the journal record before the first request,
   one upload at a time (`UploadGate`), the server's `file_hash` checked against the copy, the submit written down

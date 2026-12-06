@@ -32,6 +32,8 @@ class Farm:
     def __init__(self):
         self.epoch = "epoch-1"
         self.status_code = 200
+        self.features = {"camera_stream": True, "monitor": True}
+        self.door_answer = (200, {"success": True})
         self.server = Server(self.route)
 
     def route(self, method, path):
@@ -47,7 +49,7 @@ class Farm:
                     "actor_id": "actor-1",
                     "server_version": "0.7.3",
                     "enabled": True,
-                    "features": {"camera_stream": True, "monitor": True},
+                    "features": dict(self.features),
                     "limits": {"poll_min_seconds": 3},
                 },
             )
@@ -75,6 +77,8 @@ class Farm:
                 "firmware_version": "01.08.02.00",
             }
             return json_answer(200, {str(i): status for i in ids if i == 1})
+        if parts.path.startswith("/base/api/v1/printers/1/"):
+            return json_answer(*self.door_answer)
         return json_answer(404, {"detail": {"error": "not_found", "message": ""}})
 
     def requests(self, suffix):
@@ -195,6 +199,72 @@ def test_report_requests_are_answered_and_other_commands_refused(host, farm):
     assert wait_for(lambda: len(reports(host, dev)) > before)
     command = json.dumps({"print": {"command": "gcode_line", "param": "G28"}})
     assert host.ui.call(lambda: agent.send_message(dev, command, 0, 0)) == -7010
+
+
+def test_the_light_switch_reaches_bamdudes_door_for_the_named_printer(host, farm):
+    farm.features["printer_control"] = True
+    dev = connected(host)
+    agent = host.capability(AGENT)
+    for node in ("chamber_light", "chamber_light2"):  # rc DevLamp sends both for one switch
+        light = json.dumps({"system": {"command": "ledctrl", "led_node": node, "led_mode": "on", "sequence_id": "3"}})
+        assert host.ui.call(lambda light=light: agent.send_message_to_printer(dev, light, 0, 0)) == 0
+    assert wait_for(lambda: farm.requests("/chamber-light"))
+    time.sleep(0.3)
+    seen = farm.requests("/chamber-light")  # one call, or two when the first was already in flight
+    assert 1 <= len(seen) <= 2
+    for request in seen:
+        assert request["method"] == "POST" and parse_qs(urlsplit(request["path"]).query) == {"on": ["true"]}
+        assert request["headers"]["X-BamDude-Printer-Identity"] == IDENTITY
+
+
+def test_the_agents_own_command_methods_reach_the_doors(host, farm):
+    farm.features["printer_control"] = True
+    dev = connected(host)
+    agent = host.capability(AGENT)
+    assert host.ui.call(lambda: agent.command_set_bed(dev, 60, True, 11, True)) == 0
+    assert host.ui.call(lambda: agent.command_axis_control(dev, "Z", 1.0, -10.0, 900, True, False, 12, True)) == 0
+    assert wait_for(lambda: farm.requests("/temperature") and farm.requests("/jog"))
+    assert parse_qs(urlsplit(farm.requests("/temperature")[0]["path"]).query) == {"part": ["bed"], "target": ["60"]}
+    assert parse_qs(urlsplit(farm.requests("/jog")[0]["path"]).query) == {"axis": ["z"], "distance": ["-10.0"]}
+
+
+def test_a_control_the_key_may_not_use_is_refused_before_anything_is_sent(host, farm):
+    dev = connected(host)
+    agent = host.capability(AGENT)
+    light = json.dumps({"system": {"command": "ledctrl", "led_node": "chamber_light", "led_mode": "on"}})
+    assert host.ui.call(lambda: agent.send_message_to_printer(dev, light, 0, 0)) == -7020
+    assert host.ui.call(lambda: agent.command_set_bed(dev, 60, True, 11, True)) == -7020
+    time.sleep(0.2)
+    assert farm.requests("/chamber-light") == [] and farm.requests("/temperature") == []
+
+
+def test_a_refused_control_is_said_with_the_servers_sentence(host, farm):
+    farm.features["printer_control"] = True
+    farm.door_answer = (409, {"detail": {"error": "http_error", "message": "Printer is printing"}})
+    dev = connected(host)
+    agent = host.capability(AGENT)
+    assert host.ui.call(lambda: agent.command_go_home(dev, False, True, 5, True)) == 0
+    assert wait_for(lambda: any("Printer is printing" in n["text"] for n in host.notifications))
+
+
+def test_the_k_table_comes_back_as_the_printers_reply(host, farm):
+    farm.features["kprofiles_read"] = True
+    farm.door_answer = (200, {"profiles": [{"slot_id": 4, "filament_id": "GFA00", "name": "PLA", "k_value": "0.02"}]})
+    dev = connected(host)
+    agent = host.capability(AGENT)
+    ask = json.dumps({"print": {"command": "extrusion_cali_get", "filament_id": "", "nozzle_diameter": "0.4"}})
+    assert host.ui.call(lambda: agent.send_message_to_printer(dev, ask, 0, 0)) == 0
+
+    def replies():
+        return [
+            b["print"]
+            for d, m in list(host.device_messages)
+            if d == dev and "extrusion_cali_get" in m
+            for b in [json.loads(m)]
+        ]
+
+    assert wait_for(replies)
+    assert replies()[0]["filaments"][0]["cali_idx"] == 4
 
 
 def test_the_access_code_orca_was_given_is_echoed(host, farm):

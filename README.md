@@ -16,6 +16,9 @@ its HTTP API.
   may see appear under their BamDude names, with their state, temperatures, progress, AMS and camera on the Device
   tab. A printer with two extruders (H2D, X2D, H2C) shows both, with each AMS on the side it feeds, so OrcaSlicer
   also matches filament to the AMS on the left extruder.
+- **The Device tab's controls work through BamDude.** Light, pause, resume and stop, temperatures, fans, speed,
+  axes, AMS loading and unloading, drying, RFID, slot filament and K-profiles, the printer's options and its
+  calibrations go to the farm as BamDude's own commands, under the key's rights and BamDude's own rules.
 - **Print and Send go to the farm.** OrcaSlicer's own Print and Send buttons open a window over the plugin's copy of
   the sliced file: print as soon as the queue allows, queue it and start it by hand, or only put the file in BamDude's
   library, and in which library folder; how many copies; filament chosen by BamDude, from the external spool, or
@@ -42,8 +45,9 @@ in BamDude's web interface.
   cannot file the plugin's uploads into library folders puts them in the library's root, and the tab says so.
 - **A BamDude API key** for the plugin. What the plugin can do follows the key's rights: `printers:read` for the
   device list, `camera:view` for the camera, `library:upload` + `library:read_all` to put files in the library,
-  `queue:create` + `library:read_all` to queue them. The tab's connection check names any right that is missing. A
-  key can read every library file its owner can.
+  `queue:create` + `library:read_all` to queue them, the key's **Control Printer** right for the Device tab's
+  controls (reading K-profiles needs only **Read Status**). The tab's connection check names any right that is
+  missing. A key can read every library file its owner can.
 
 ## Installing and updating
 
@@ -84,7 +88,7 @@ of OrcaSlicer.
 ## Setting up
 
 1. Create a key in BamDude: *Settings → API Keys → Create Key*, with **Read Status**, **Manage Queue** and **Manage
-   Library**.
+   Library**, and **Control Printer** if the Device tab's buttons should work.
 2. Open the **BamDude** tab, enter the server address as you open BamDude in a browser, port included, paste the key
    into the key field, and save. A saved key is never shown: a key pasted into the field replaces it, an empty field
    keeps it, and *Remove the saved key* removes it. **Advanced** is only for an `https://` server with a self-signed
@@ -153,6 +157,14 @@ or a file path. It is kept to about 1.5 MB: three files of 512 KB.
 - **The export folder** (optional): the tab lists the sliced 3MF files in it, sends one to a printer or the
   AutoQueue, and deletes one or all of them. OrcaSlicer asks before each delete, unless the plugin has Full
   access in its plugin settings.
+- **The Device tab's buttons** act through BamDude, on the printer you connected, while BamDude reaches it. Without
+  the key's Control Printer right OrcaSlicer says "This printer is not configured with the hardware this control needs." and nothing is sent;
+  a command BamDude refuses — a print running, say — is shown in a notification with BamDude's reason. Some of
+  OrcaSlicer's controls have no BamDude counterpart, and OrcaSlicer says "This control is not supported on this printer.": the flashing light,
+  the buzzer, the air filter, camera recording, timelapse and resolution, drying by humidity, raw G-code, firmware
+  updates, the H2C nozzle rack and the calibrations OrcaSlicer runs as a file. On a printer with two extruders the
+  speed button shows no level, and loading the external spool from the Device tab is refused: BamDude cannot tell
+  which holder OrcaSlicer meant.
 - **Live monitoring** in the tab reads the whole farm while it is on, and stays on until you switch it off, after a
   restart of OrcaSlicer too. While OrcaSlicer is minimised it reads nothing. "Refresh" reads once.
 - **Notifications** appear on OrcaSlicer's Prepare and Preview tabs; the BamDude tab's history shows each send's last

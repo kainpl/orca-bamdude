@@ -27,6 +27,11 @@ host (host spec r2.3.2, analysis RF-1…RF-16). What it models:
   Each callback re-posts to the UI thread with ``CallAfter`` and returns at once (``GUI_App::init_networking_callbacks``);
   the SSDP one is dropped unless a ``queue_on_main`` function was set (``NetworkAgent::apply_discovery_callback``). A
   failed ``local_connect`` shows its message as it is: "Connect <name> failed! [SN:<dev_id>, code=<msg>]" (RF-4).
+- **Commands.** The Device tab's ``command_*`` methods (go home, bed and nozzle temperature, jog, RFID refresh, AMS
+  calibration) and ``send_message`` / ``send_message_to_printer`` reach the plugin through ``agent_call``, audited,
+  as v2.5.3's ``ORCA_PY_AGENT_OVERRIDE_DEFAULT`` trampoline calls an override. Not modelled: the host's own default
+  for a method the plugin leaves alone, and ``publish_json``'s dialogs, which only -7010 and -7020 raise -- the
+  tests pin the return code instead.
 """
 
 from __future__ import annotations
