@@ -48,7 +48,7 @@ in BamDude's web interface.
 ## Installing and updating
 
 **From OrcaSlicer's Plugin Hub.** Signed in to Orca Cloud in OrcaSlicer, open
-[OrcaBamDude in the Plugin Hub](https://cloud.orcaslicer.com/app/plugins/plugin-hub?search=OrcaBamDude) and
+[OrcaBamDude in the Plugin Hub](https://cloud.orcaslicer.com/p/3f28a583359d) and
 subscribe. *Plugins → Install plugin* in OrcaSlicer opens the Plugin Hub too; find OrcaBamDude there. Back in
 *Plugins*, click *Refresh* if it is not listed yet and tick *Activate*. New versions come through the Plugin Hub.
 
