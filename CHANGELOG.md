@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-06
+
+The first stable release. It needs BamDude 0.7.4 or newer, the first release with the slicer connector; putting
+files into a library folder needs BamDude 0.7.5.
+
 - **The plugin can be installed from OrcaSlicer's Plugin Hub.** Stable versions are published to Orca Cloud as
   well as to GitHub Releases, and an installation from the Plugin Hub finds its own settings and keeps its history
   in its own folder. Switching between the Plugin Hub and a wheel file keeps the settings: an installation that has
