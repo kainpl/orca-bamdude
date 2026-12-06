@@ -199,7 +199,8 @@ timestamps and modes; `.gitattributes` keeps every checkout LF so a local build 
   `OrcaBamDude v<version> (pre-release)`. Steps: `CONTRIBUTING.md`.
 - ⚠️ A stable release is made a **draft**, and a person publishes it (`gh release edit v<version> --draft=false
   --latest`); that `release: published` event starts `publish-orcacloud.yml`. Orca Cloud refuses an OIDC token from a
-  run the tag push started (HTTP 401 on 1.0.1, the first try), and GitHub starts no workflow for a release that
+  run the tag push started (HTTP 401 on 1.0.1) and takes one from a release's publication (201 on 1.0.2, the same
+  repository, listing URL and audience), and GitHub starts no workflow for a release that
   `GITHUB_TOKEN` published. Never move the Orca Cloud step back into `release.yml` or publish the release from a
   workflow. A release event runs the workflow file of the tag's commit, so a fix to it reaches only later tags.
 
