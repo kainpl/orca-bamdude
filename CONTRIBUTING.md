@@ -66,6 +66,7 @@ wiki publishes from a run that a release's publication started; a release that a
 other workflow. That is why a stable release waits as a draft for a person to publish it. Without the variable
 nothing is sent. The icon stays as set in *Edit plugin*.
 
-A version Orca Cloud has not taken (the run failed, or the release predates this workflow) is uploaded by hand:
-*Edit plugin*, a new version with the release's `orca_bamdude_any.whl` and its notes. Orca Cloud takes only a version
-higher than the listing's current one.
+A version Orca Cloud has not taken (the run failed, or the release predates this workflow) is uploaded by hand; there
+is no separate *New version* button. *Plugins → Shared →* the plugin *→ Edit plugin*: under *Current Plugin Files*
+replace the wheel with the release's `orca_bamdude_any.whl`, set *Version* to the release's and its notes as
+*Changelog*, *Save changes*. A version sent from GitHub must be higher than the listing's current one.
