@@ -65,6 +65,9 @@ KEYS = (
     "tab.add_header",
     "tab.remove",
     "tab.export_dir",
+    "tab.export_dir_hint",
+    "tab.export_save",
+    "tab.export_saved",
     "tab.library_folder",
     "tab.library_folder_hint",
     "tab.folder_root",
@@ -111,11 +114,9 @@ KEYS = (
     "tab.col_remaining",
     "tab.snapshot",
     "tab.exports",
+    "tab.exports_hint",
     "tab.list_files",
     "tab.no_files",
-    "tab.send_to",
-    "tab.autoqueue",
-    "tab.autoqueue_model",
     "tab.send",
     "tab.delete",
     "tab.delete_yes",
@@ -185,7 +186,6 @@ details{margin:10px 0 6px} summary{cursor:pointer;color:var(--muted)} p.hint{mar
 <label id="l-url" for="url"></label><input id="url" type="text" autocomplete="off"><p id="url-hint" class="muted hint"></p>
 <label id="l-key" for="key"></label><p id="key-state" class="muted hint"></p>
 <div class="row"><input id="key" type="password" autocomplete="off"><button id="key-remove" hidden></button></div>
-<label id="l-export" for="export"></label><input id="export" type="text" autocomplete="off">
 <label id="l-library-folder" for="library-folder"></label><p id="library-folder-hint" class="muted hint"></p>
 <select id="library-folder" hidden></select><p id="folder-note" class="muted hint" hidden></p>
 <label class="row"><input id="send-direct" type="checkbox"> <span id="l-send-direct"></span></label><p id="send-direct-hint" class="muted hint"></p>
@@ -203,10 +203,13 @@ details{margin:10px 0 6px} summary{cursor:pointer;color:var(--muted)} p.hint{mar
 <div class="row"><label class="row"><input id="live" type="checkbox"> <span id="l-live"></span></label><button id="refresh"></button><span id="read-at" class="muted"></span></div>
 <table><thead><tr id="fleet-head"></tr></thead><tbody id="fleet"></tbody></table><img id="shot" class="shot" hidden alt="">
 </section>
-<section><h2 id="h-exports"></h2><div class="row"><button id="list-files"></button><button id="clear-files" hidden></button>
+<section><h2 id="h-exports"></h2><p id="exports-hint" class="muted hint"></p>
+<label id="l-export" for="export"></label><p id="export-hint" class="muted hint"></p>
+<div class="row"><input id="export" type="text" autocomplete="off"><button id="export-save"></button></div>
+<p id="export-saved" class="muted hint" hidden></p>
+<div class="row"><button id="list-files"></button><button id="clear-files" hidden></button>
 <span id="clear-ask" hidden><span id="clear-q"></span> <button id="clear-yes"></button><button id="clear-no"></button></span></div>
 <p id="delete-hint" class="muted hint" hidden></p>
-<div class="row"><span id="l-send-to"></span><select id="target"></select><input id="aq-model" type="text" hidden></div>
 <p id="files-note" class="muted" hidden></p>
 <table><tbody id="files"></tbody></table></section>
 <section><h2 id="h-history"></h2><button id="reload-history"></button><table><tbody id="history"></tbody></table></section>
@@ -214,7 +217,7 @@ details{margin:10px 0 6px} summary{cursor:pointer;color:var(--muted)} p.hint{mar
 <script>
 "use strict";
 var T = /*T*/, RIGHTS = /*RIGHTS*/;
-var state = {settings: null, headers: [], printers: [], keyRemove: false, folders: null, files: []};
+var state = {settings: null, headers: [], printers: [], keyRemove: false, folders: null, files: [], savedFrom: null};
 function t(key) { return Object.prototype.hasOwnProperty.call(T, key) ? T[key] : key; }
 function send(message) { if (window.orca && window.orca.postMessage) { window.orca.postMessage(message); } }
 function el(id) { return document.getElementById(id); }
@@ -228,12 +231,14 @@ function labels() {
   text("l-key", t("tab.api_key")); text("l-ca", t("tab.ca_pem")); text("l-headers", t("tab.headers"));
   text("url-hint", t("tab.url_hint")); text("advanced-summary", t("tab.advanced")); text("ca-hint", t("tab.ca_hint"));
   text("ca-http", t("tab.ca_http")); text("headers-hint", t("tab.headers_hint"));
-  text("add-header", t("tab.add_header")); text("l-export", t("tab.export_dir")); text("save", t("tab.save"));
+  text("add-header", t("tab.add_header")); text("save", t("tab.save"));
+  text("exports-hint", t("tab.exports_hint")); text("l-export", t("tab.export_dir")); text("export-hint", t("tab.export_dir_hint"));
+  text("export-save", t("tab.export_save"));
   text("l-library-folder", t("tab.library_folder")); text("library-folder-hint", t("tab.library_folder_hint"));
   text("l-send-direct", t("tab.send_direct")); text("send-direct-hint", t("tab.send_direct_hint"));
   text("h-check", t("tab.check")); text("check", t("tab.check")); text("h-fleet", t("tab.fleet"));
   text("l-live", t("tab.live")); text("refresh", t("tab.refresh")); text("h-exports", t("tab.exports"));
-  text("list-files", t("tab.list_files")); text("l-send-to", t("tab.send_to")); text("h-history", t("tab.history"));
+  text("list-files", t("tab.list_files")); text("h-history", t("tab.history"));
   text("clear-files", t("tab.clear_files")); text("clear-yes", t("tab.delete_yes")); text("clear-no", t("tab.delete_no"));
   text("delete-hint", t("tab.delete_hint"));
   text("reload-history", t("tab.reload_history")); text("open-bamdude", t("tab.open_bamdude")); text("ask-again", t("tab.ask_again"));
@@ -241,18 +246,6 @@ function labels() {
   var head = el("fleet-head");
   ["name", "model", "state", "progress", "remaining"].forEach(function (c) { head.appendChild(node("th", t("tab.col_" + c))); });
   head.appendChild(node("th", ""));
-  el("aq-model").placeholder = t("tab.autoqueue_model");
-  drawTargets([]);
-}
-
-// "Send to": the printers the farm view read, then the AutoQueue -- which needs no printer list, so it is there from
-// the start, before anything was read.
-function drawTargets(rows) {
-  var select = el("target"), chosen = select.value; clear(select);
-  rows.forEach(function (r) { var o = node("option", r.name); o.value = "printer:" + r.id; select.appendChild(o); });
-  var aq = node("option", t("tab.autoqueue")); aq.value = "auto"; select.appendChild(aq);
-  if (chosen) { select.value = chosen; }
-  el("aq-model").hidden = select.value !== "auto";
 }
 
 function hasSentence(key) { return Object.prototype.hasOwnProperty.call(T, key); }
@@ -291,7 +284,13 @@ function showState(s) {
   text("offer", s.offer ? t("tab.offer").replace("{server}", s.offer.server_url) : "");
   el("held-box").hidden = !(s.held && s.held.length);
   text("held", t("tab.held").replace("{targets}", (s.held || []).map(function (h) { return h.replace(/^[a-z_]+:/, ""); }).join(", ")));
-  if (s.saved) { text("saved", s.recorded === false ? t("tab.not_recorded") : t("tab.saved")); }
+  if (s.saved) {
+    // Said beside the Save that was pressed: the connection's, or the export folder's own.
+    if (state.savedFrom === "export") {
+      text("export-saved", s.recorded === false ? t("tab.not_recorded") : t("tab.export_saved")); el("export-saved").hidden = false;
+    } else { text("saved", s.recorded === false ? t("tab.not_recorded") : t("tab.saved")); }
+    state.savedFrom = null;
+  }
 }
 
 // The key is a field: a pasted key replaces the saved one, an empty field keeps it, "Remove" marks it for the save.
@@ -339,8 +338,16 @@ function drawHeaders() {
   });
 }
 
+// The export folder is saved by its own button, alone: a field the edit does not name is kept as stored. It is a
+// permission target (fs_read), so it goes through the settings save, which asks for it at the next start.
+function saveExport() {
+  state.savedFrom = "export"; el("export-saved").hidden = true;
+  send({op: "save_settings", edit: {export_dir: el("export").value}});
+}
+
 function save() {
-  var edit = {server_url: el("url").value, ca_pem: el("ca").value, export_dir: el("export").value,
+  state.savedFrom = "settings";
+  var edit = {server_url: el("url").value, ca_pem: el("ca").value,
     headers: state.headers.filter(function (h) { return h.name; }).map(function (h) {
       return h.action === "keep" ? {name: h.name, action: "keep"} : {name: h.name, value: h.value || ""}; })};
   var key = el("key").value.trim();
@@ -399,7 +406,6 @@ function showFleet(view) {
     tr.appendChild(cell); body.appendChild(tr);
   });
   text("read-at", t(old ? "tab.read_old" : "tab.read_at").replace("{time}", new Date(view.read_at * 1000).toLocaleTimeString()));
-  drawTargets(view.rows);
 }
 
 // Deleting asks here first (OrcaSlicer asks again for each file, unless the plugin has Full access there); the page
@@ -412,12 +418,7 @@ function showFiles(rows) {
   rows.forEach(function (r) {
     var tr = node("tr"); tr.appendChild(node("td", r.relative)); tr.appendChild(node("td", Math.round(r.size / 1024) + " KB", "muted"));
     var cell = node("td");
-    cell.appendChild(button(t("tab.send"), function () {
-      var v = el("target").value, target;
-      if (v === "auto") { target = {kind: "auto", model: el("aq-model").value}; }
-      else { target = {kind: "printer", printer_id: parseInt(v.split(":")[1], 10)}; }
-      send({op: "send", token: r.token, target: target});
-    }));
+    cell.appendChild(button(t("tab.send"), function () { send({op: "send", token: r.token}); }));
     var ask = node("span"), del = button(t("tab.delete"), function () { del.hidden = true; ask.hidden = false; });
     ask.hidden = true;
     ask.appendChild(button(t("tab.delete_yes"), function () { send({op: "export_delete", tokens: [r.token]}); }));
@@ -499,8 +500,10 @@ el("add-header").onclick = function () { state.headers.push({name: "", action: "
 el("check").onclick = function () { clear(el("steps")); send({op: "test"}); };
 el("live").onchange = function () { send({op: "live", on: el("live").checked}); };
 el("refresh").onclick = function () { send({op: "refresh"}); };
-// The printers of "Send to" come with a farm view; with none read yet, listing the files reads one (H7 B6).
+// A send goes with the server's capabilities, which come with a farm read; with none read yet, listing the files
+// reads one (H7 B6).
 el("list-files").onclick = function () { send({op: "exports"}); if (!state.printers.length) { send({op: "refresh"}); } };
+el("export-save").onclick = saveExport;
 el("clear-files").onclick = function () {
   text("clear-q", t("tab.clear_confirm").replace("{count}", String(state.files.length)));
   el("clear-files").hidden = true; el("clear-ask").hidden = false;
@@ -510,7 +513,6 @@ el("clear-yes").onclick = function () {
   send({op: "export_delete", tokens: state.files.map(function (r) { return r.token; })});
 };
 el("clear-no").onclick = function () { el("clear-ask").hidden = true; el("clear-files").hidden = false; };
-el("target").onchange = function () { el("aq-model").hidden = el("target").value !== "auto"; };
 el("reload-history").onclick = function () { send({op: "history"}); };
 el("open-bamdude").onclick = function () { send({op: "open_bamdude"}); };
 el("ask-again").onclick = function () { send({op: "ask_again"}); };

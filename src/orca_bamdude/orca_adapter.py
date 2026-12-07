@@ -438,9 +438,14 @@ def list_exports() -> list:
     return RUNTIME.exports.list(root, generation=snapshot.generation) if root else []
 
 
-def manual_send(token: str, target: submit.Target, target_name: str) -> bool:
+def manual_send(token: str) -> bool:
     """The tab's send of one export-folder file (spec r2 §8.4), from the UI thread: it decides what is known now and
-    returns at once; the token, the copy, the window and the farm are a plugin thread's."""
+    returns at once; the token, the copy, the window and the farm are a plugin thread's.
+
+    It does one thing: the farm's AutoQueue, for the model the file was sliced for -- the server reads it from the
+    file (owner, 2026-12-06; a printer and Orca's own Print are the Print button's). The window asks only what goes
+    there: plates, copies, filament, the library folder."""
+    target, target_name = submit.Target.auto(), RUNTIME.say("target.auto")
     context = RUNTIME.fleet.send_context()
     if context is None:
         announce(submit.Outcome("refused", "setup"), "", target_name)
@@ -859,19 +864,8 @@ class BamDudePage(orca.pages.PagesPluginCapabilityBase):
         _background("folders", run)
 
     def _send(self, data):
-        target = data.get("target") if isinstance(data.get("target"), dict) else {}
-        token = str(data.get("token") or "")
-        if target.get("kind") == "auto" and isinstance(target.get("model"), str) and target["model"]:
-            location = target.get("location_id")
-            location = location if isinstance(location, int) and not isinstance(location, bool) else None
-            chosen, name = submit.Target.auto(target["model"], location), RUNTIME.say("target.auto")
-        else:
-            device = _device(target.get("printer_id"))
-            if device is None:
-                self._post("error", op="send", code="printer_unknown")
-                return
-            chosen, name = submit.Target.printer(device.printer_id, device.identity), device.name
-        if not manual_send(token, chosen, name):
+        """An export-folder file to the AutoQueue: the page names the file by its token, nothing else."""
+        if not manual_send(str(data.get("token") or "")):
             self._post("error", op="send", code="not_started")
 
     def _snapshot(self, data):

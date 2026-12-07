@@ -141,19 +141,59 @@ def test_the_history_says_nothing_was_sent_only_when_it_could_read_the_history(c
     assert texts == [_say(key)]
 
 
-def test_send_to_offers_the_autoqueue_and_asks_for_the_farm_before_any_farm_view():
-    # H7 B6: after a restart "Send to" stayed an empty list until Refresh in the farm section.
-    result = _page([{"click": "list-files"}], ["target"])
-    assert result["read"]["target"]["values"] == ["auto"]
+def test_listing_the_files_asks_for_the_farm_before_any_farm_view():
+    # H7 B6: a send goes with the server's capabilities, which only a farm read brings after a restart.
+    result = _page([{"click": "list-files"}], [])
     assert {"op": "exports"} in result["outbound"] and {"op": "refresh"} in result["outbound"]
 
 
-def test_send_to_does_not_read_the_farm_again_once_it_knows_the_printers():
+def test_listing_the_files_does_not_read_the_farm_again_once_it_has_one():
     rows = fleet_rows([{"id": 1, "name": "Test", "model_code": "C12"}], {1: {"connected": True}})
     fleet = {"kind": "fleet", "rows": rows, "read_at": 0}
-    result = _page([{"message": fleet}, {"click": "list-files"}], ["target"])
-    assert result["read"]["target"]["values"] == ["printer:1", "auto"]
+    result = _page([{"message": fleet}, {"click": "list-files"}], [])
     assert {"op": "refresh"} not in result["outbound"]
+
+
+def test_a_file_of_the_export_folder_is_sent_by_its_token_alone():
+    # Owner, 2026-12-06: the export folder's send does one thing, the AutoQueue, and the server reads the model from
+    # the file -- the page offers no target and no model, and names the file by its token only.
+    files = {"kind": "exports", "rows": [{"token": "tok-1", "relative": "bracket.gcode.3mf", "size": 2048}]}
+    steps = [{"message": files}, {"press": {"in": "files", "text": _say("tab.send")}}]
+    result = _page(steps, ["target", "aq-model"])
+    assert {"op": "send", "token": "tok-1"} in result["outbound"]
+    assert result["read"]["target"]["values"] == [] and result["read"]["aq-model"]["placeholder"] == ""
+
+
+def test_the_export_folder_is_saved_by_its_own_button_and_the_connections_save_leaves_it():
+    steps = [
+        {"message": _state(export_dir="C:\\exports")},
+        {"set": "export", "value": "D:\\sliced"},
+        {"click": "export-save"},
+        {"click": "save"},
+    ]
+    result = _page(steps, [])
+    saves = [m["edit"] for m in result["outbound"] if m.get("op") == "save_settings"]
+    assert saves[0] == {"export_dir": "D:\\sliced"}
+    assert "export_dir" not in saves[1]
+
+
+@pytest.mark.parametrize("lang", ["en", "uk"])
+def test_the_export_block_says_what_it_is_for(lang):
+    read = _page([], ["exports-hint", "export-hint", "h-exports"], lang)["read"]
+    assert read["exports-hint"]["texts"] == [_say("tab.exports_hint", lang)]
+    assert read["export-hint"]["texts"] == [_say("tab.export_dir_hint", lang)]
+    assert read["h-exports"]["texts"] == [_say("tab.exports", lang)]
+
+
+def test_the_folders_save_is_said_beside_it_and_the_connections_beside_its_own():
+    steps = [
+        {"message": _state()},
+        {"click": "export-save"},
+        {"message": {**_state(), "saved": True, "recorded": True}},
+    ]
+    read = _page(steps, ["export-saved", "saved"])["read"]
+    assert read["export-saved"]["hidden"] is False and read["export-saved"]["texts"] == [_say("tab.export_saved")]
+    assert read["saved"]["texts"] == []
 
 
 # -- the connection form: the key is a field, the certificate is explained ------------------------------------------

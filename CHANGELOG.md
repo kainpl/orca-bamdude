@@ -15,6 +15,14 @@
   the flashing light, the buzzer, the air filter, camera recording, timelapse and resolution, drying by humidity, raw
   G-code, firmware, the H2C nozzle rack and the calibrations OrcaSlicer runs as a file. On a printer with two
   extruders the speed button shows no level, and loading the external spool from the Device tab is refused.
+- **The export folder sends to the AutoQueue, and nothing else.** The tab's "Send to" list and its printer-model
+  field are gone: the plate open in OrcaSlicer goes with Print (a printer's queue) and Send (the library), and a
+  file sliced earlier goes from the export folder to the AutoQueue, where BamDude picks a free printer of the model
+  the file was sliced for -- read by BamDude from the file, not typed. The window for such a file offers no action,
+  only the plates (all ticked), copies, filament and library folder. The export folder's path moved out of the
+  connection settings into its own block, with its own Save and a description of what the block is for. A key
+  limited to some printers, or a BamDude that cannot read the model from the file, is told so in a notification
+  before anything is sent.
 
 ## [1.0.2] - 2026-12-06
 

@@ -26,7 +26,8 @@ its HTTP API.
 - **What you sent is followed.** For a day, while OrcaSlicer is open: in the queue, printer chosen, printing, first
   layer started, finished, failed or cancelled — each said once.
 - **The BamDude tab.** Connection settings with a step-by-step check, the farm with live monitoring and a camera
-  picture, sending a file from an export folder, the history of what was sent, and Open BamDude.
+  picture, sending sliced files from an export folder to the AutoQueue, the history of what was sent, and Open
+  BamDude.
 
 ### How it differs from BamDude's Virtual Printer
 
@@ -154,9 +155,15 @@ or a file path. It is kept to about 1.5 MB: three files of 512 KB.
   "Failed to send the print job", and the plugin's notification says the send was cancelled.
 - **An answer the farm did not give in time** is shown as *not confirmed yet*, never as a failure, and is checked
   again when OrcaSlicer starts. Check it in the tab's history rather than sending the same plate twice.
-- **The export folder** (optional): the tab lists the sliced 3MF files in it, sends one to a printer or the
-  AutoQueue, and deletes one or all of them. OrcaSlicer asks before each delete, unless the plugin has Full
-  access in its plugin settings.
+- **The export folder** (optional) is for sliced files already on disk — plates sliced and exported earlier, or
+  files from someone else — not the plate open now, which goes with Print and Send. Its path is set and saved in
+  its own block on the tab; OrcaSlicer asks to read a new folder at its next start. The tab lists the sliced 3MF
+  files in it, and **Send to the AutoQueue** puts one in the library and its plates in the AutoQueue: BamDude
+  picks a free printer of the model the file was sliced for, which it reads from the file. The window asks only
+  the plates (all ticked), copies, filament and library folder. The AutoQueue needs a key that may queue and is
+  not limited to some printers, and a BamDude that takes the model from the file; otherwise a notification says
+  so before anything is sent. The tab also deletes one or all of the listed files; OrcaSlicer asks before each
+  delete, unless the plugin has Full access in its plugin settings.
 - **The Device tab's buttons** act through BamDude, on the printer you connected, while BamDude reaches it. Without
   the key's Control Printer right OrcaSlicer says "This printer is not configured with the hardware this control needs." and nothing is sent;
   a command BamDude refuses — a print running, say — is shown in a notification with BamDude's reason. Some of

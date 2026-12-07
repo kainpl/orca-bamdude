@@ -2,8 +2,9 @@
 
 It shows the plugin's staged copy -- its name, size and hash -- with the target, the action, on a server that files
 into folders the library folder, then the plates, copies, filament and the options Orca's dialog chose. A Print
-offers the queue first; a Send and the tab offer the library first, and their plates start unticked, so a queue job
-is always an explicit choice.
+offers the queue first; a Send offers the library first, and its plates start unticked, so a queue job is always an
+explicit choice. The tab's send from the export folder does one thing -- the AutoQueue (owner, 2026-12-06) -- so its
+window offers no action, only what goes there, with every plate ticked.
 
 The window is OrcaSlicer's (``orca.host.ui.create_window``, modal): created by ``CallAfter`` and returned at once,
 its callbacks run on the UI thread with no audit context (rc ``WebDialog.cpp``, ``PluginHostUi.cpp``). So they only
@@ -21,8 +22,13 @@ import threading
 from .submit import ACTIONS, Choice, Offer
 
 FILAMENTS = ("auto", "external_only")
-_FIRST = {"print": ("queue_asap", "queue_manual", "library_only")}
+_FIRST = {"print": ("queue_asap", "queue_manual", "library_only"), "manual": ("queue_asap",)}
 _OTHERS = ("library_only", "queue_manual", "queue_asap")
+
+
+def offered_actions(kind: str) -> tuple[str, ...]:
+    """The actions the window offers a request of this kind, the first one first."""
+    return _FIRST.get(kind, _OTHERS)
 
 
 class Answer:
@@ -77,6 +83,8 @@ def parse(data, offer: Offer, *, folders=None) -> Choice | None:
     ``folders`` is what the window offered: ``(id, path)`` pairs, or ``None`` when it offered no folder."""
     if not isinstance(data, dict) or data.get("action") not in ACTIONS:
         return None
+    if data["action"] not in offered_actions(offer.request.kind):
+        return None  # an action this window did not offer
     known, folder_id = _folder(data, folders)
     if not known:
         return None
@@ -115,7 +123,7 @@ def render(offer: Offer, say, *, target_name: str, folders=None, default_folder:
     host's theme variables."""
     e = html.escape
     request = offer.request
-    actions = _FIRST.get(request.kind, _OTHERS)
+    actions = offered_actions(request.kind)
     meta = (
         f"{e(_size(offer.staged.size))} · {e(say('window.target'))} <strong>{e(target_name)}</strong>"
         f'<span class="hash">{e(say("window.hash"))} <code>{e(offer.staged.sha256[:12])}</code></span>'
@@ -123,15 +131,23 @@ def render(offer: Offer, say, *, target_name: str, folders=None, default_folder:
     rows = [
         f'<div class="file"><div class="badge">3MF</div><div><div class="name">{e(request.name)}</div>'
         f'<div class="meta">{meta}</div></div></div>',
-        f'<div class="h">{e(say("window.action"))}</div><div class="tiles">',
     ]
-    for action in actions:
-        ticked = " checked" if action == offer.default_action else ""
+    if len(actions) == 1:
+        # One thing to do: said, not offered (the export folder's send, the AutoQueue).
         rows.append(
-            f'<label class="tile"><input type="radio" name="action" value="{action}"{ticked}>'
-            f"<span>{e(say('action.' + action))}</span></label>"
+            f'<input type="radio" name="action" value="{actions[0]}" checked hidden>'
+            f'<p class="note">{e(say("window.autoqueue_note"))}</p>'
         )
-    rows.append("</div>" + _folder_row(folders, default_folder, say) + '<div class="queue">')
+    else:
+        rows.append(f'<div class="h">{e(say("window.action"))}</div><div class="tiles">')
+        for action in actions:
+            ticked = " checked" if action == offer.default_action else ""
+            rows.append(
+                f'<label class="tile"><input type="radio" name="action" value="{action}"{ticked}>'
+                f"<span>{e(say('action.' + action))}</span></label>"
+            )
+        rows.append("</div>")
+    rows.append(_folder_row(folders, default_folder, say) + '<div class="queue">')
     rows.append(f'<div class="h">{e(say("window.plates"))}</div><div class="chips">')
     for plate in offer.plates:
         ticked = " checked" if plate in offer.proposed else ""

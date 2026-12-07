@@ -230,6 +230,56 @@ def test_the_autoqueue_takes_no_nozzle_offset_choice(tmp_path, env):
     assert outcome.result == "refused" and outcome.code == "option_not_for_autoqueue" and client.calls == []
 
 
+# -- the export folder's send: the AutoQueue, for the model the file was sliced for (owner, 2026-12-06) -------------
+
+AUTO_CAPS = Capabilities(**{**CAPS.__dict__, "features": {**CAPS.features, "auto_model_from_file": True}})
+
+
+def test_the_export_folders_send_offers_the_autoqueue_with_every_plate_and_names_no_model(tmp_path, env):
+    offers = []
+    request = Request.manual(_project(tmp_path, (1, 2)), "part.gcode.3mf", Target.auto())
+    client = Client()
+
+    def choose(offer):
+        offers.append(offer)
+        return Choice("queue_asap", offer.proposed)
+
+    outcome = env.run(request, client, caps=AUTO_CAPS, choose=choose)
+
+    assert offers[0].proposed == (1, 2) and offers[0].default_action == "queue_asap"
+    assert outcome.result == "accepted"
+    entries = client.calls[1][1]["entries"]
+    assert [entry["plate_id"] for entry in entries] == [1, 2]
+    # The server reads the model from the file; the plugin names none.
+    assert all(entry["target"] == {"kind": "auto"} and entry["action"] == "queue_asap" for entry in entries)
+
+
+def test_a_model_left_to_the_file_needs_a_server_that_reads_it(tmp_path, env):
+    # A BamDude from before auto_model_from_file would refuse an AutoQueue target without a model: said before the
+    # copy, the window or any request.
+    client, offers = Client(), []
+    request = Request.manual(_project(tmp_path, (1,)), "part.gcode.3mf", Target.auto())
+    outcome = env.run(request, client, choose=lambda o: offers.append(o))
+    assert outcome.result == "refused" and outcome.code == "auto_model_needs_update"
+    assert offers == [] and client.calls == [] and env.journal.records() == []
+
+
+def test_a_key_that_may_not_use_the_autoqueue_is_refused_before_the_window(tmp_path, env):
+    # auto_target is off for a key limited to some printers, or one that may not queue.
+    features = {**AUTO_CAPS.features, "auto_target": False}
+    caps = Capabilities(**{**AUTO_CAPS.__dict__, "features": features})
+    client, offers = Client(), []
+    request = Request.manual(_project(tmp_path, (1,)), "part.gcode.3mf", Target.auto())
+    outcome = env.run(request, client, caps=caps, choose=lambda o: offers.append(o))
+    assert outcome.result == "refused" and outcome.code == "auto_not_permitted"
+    assert offers == [] and client.calls == []
+
+
+def test_a_named_autoqueue_model_still_goes_out_as_named():
+    assert Target.auto("X1C").wire() == {"kind": "auto", "target_model": "X1C"}
+    assert Target.auto().wire() == {"kind": "auto"}
+
+
 # -- the server's answer (§6.2 steps 9-11) --------------------------------------------------------------------------
 
 

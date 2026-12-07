@@ -48,6 +48,23 @@ def test_only_the_proposed_plates_are_ticked(tmp_path):
     assert 'data-plate="1" checked' not in html and 'data-plate="2" checked' not in html
 
 
+def test_the_export_folders_window_says_the_autoqueue_and_offers_no_action(tmp_path):
+    # Owner, 2026-12-06: the export folder's send does one thing. The window asks only what goes to the AutoQueue.
+    html = render(_offer(tmp_path, kind="manual"), lambda key: key, target_name="AutoQueue")
+    body = html.split("<script")[0]
+    assert '<input type="radio" name="action" value="queue_asap" checked hidden>' in body
+    assert "library_only" not in body and "queue_manual" not in body and 'class="tile"' not in body
+    assert "window.autoqueue_note" in body
+    assert 'data-plate="1" checked' in body and 'data-plate="2" checked' in body
+
+
+@pytest.mark.parametrize("action", ["library_only", "queue_manual"])
+def test_the_export_folders_window_takes_no_other_action(tmp_path, action):
+    data = {"action": action, "plates": [1], "copies": 1, "filament": "auto"}
+    assert parse(data, _offer(tmp_path, kind="manual")) is None
+    assert parse({**data, "action": "queue_asap"}, _offer(tmp_path, kind="manual")) == Choice("queue_asap", (1,))
+
+
 # -- what it accepts ---------------------------------------------------------------------------------------------------
 
 

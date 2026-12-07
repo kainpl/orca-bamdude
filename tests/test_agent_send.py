@@ -29,7 +29,7 @@ class SendFarm(Farm):
         if parts.path == "/base/api/v1/connector/capabilities":
             status, headers, payload = super().route(method, path)
             body = json.loads(payload)
-            body["features"].update(library_upload=True, submissions=True)
+            body["features"].update(library_upload=True, submissions=True, auto_target=True, auto_model_from_file=True)
             body["limits"].update(max_upload_bytes=50_000_000, max_entries=64, max_copies_per_entry=999)
             return json_answer(200, body)
         if parts.path == "/base/api/v1/printers/status/batch" and self.ams is not None:
@@ -240,9 +240,7 @@ def test_slots_the_printer_does_not_show_are_not_kept_and_the_window_says_so(hos
 # -- the tab's send from the export folder (spec r2 §8.4) -------------------------------------------------------------
 
 
-def test_a_file_of_the_export_folder_is_sent_by_its_token(tmp_path, farm):
-    from orca_bamdude.submit import Target
-
+def test_a_file_of_the_export_folder_goes_to_the_autoqueue_by_its_token(tmp_path, farm):
     exports = tmp_path / "exports"
     exports.mkdir()
     with open(_project(tmp_path, (1,)), "rb") as handle:
@@ -257,17 +255,22 @@ def test_a_file_of_the_export_folder_is_sent_by_its_token(tmp_path, farm):
         adapter = sys.modules["orca_bamdude.orca_adapter"]
         (item,) = adapter.list_exports()
         assert item.relative == "bracket.gcode.3mf" and str(exports) not in item.token
-        started = host.ui.call(lambda: adapter.manual_send(item.token, Target.printer(1, IDENTITY), "X1C left"))
+        started = host.ui.call(lambda: adapter.manual_send(item.token))
         assert started is True
         assert wait_for(lambda: host.windows and host.windows[0]["open"])
-        assert 'value="library_only" checked' in host.windows[0]["html"]
-        host.window_submit(0, {"action": "queue_manual", "plates": [1], "copies": 2, "filament": "auto"})
+        html = host.windows[0]["html"]
+        # One thing to do (owner, 2026-12-06): the AutoQueue, every plate ticked, no action to choose.
+        assert 'value="queue_asap" checked hidden' in html and 'value="library_only"' not in html
+        assert 'data-plate="1" checked' in html
+        host.window_submit(0, {"action": "queue_asap", "plates": [1], "copies": 2, "filament": "auto"})
         assert wait_for(lambda: farm.requests("/connector/submissions"))
         body = json.loads(farm.requests("/connector/submissions")[0]["body"])
-        assert body["entries"][0]["quantity"] == 2 and body["entries"][0]["action"] == "queue_manual"
+        (entry,) = body["entries"]
+        assert entry["quantity"] == 2 and entry["action"] == "queue_asap"
+        assert entry["target"] == {"kind": "auto"}  # the server reads the model from the file
         assert _notified(host, "bracket.gcode.3mf")
         # A token is spent once: the same one sends nothing more.
-        host.ui.call(lambda: adapter.manual_send(item.token, Target.printer(1, IDENTITY), "X1C left"))
+        host.ui.call(lambda: adapter.manual_send(item.token))
         assert wait_for(lambda: any("bracket" in n["text"] and n["level"].name == "WarningNotificationLevel"
                                     for n in host.notifications))  # fmt: skip
         assert len(farm.requests("/connector/files")) == 1

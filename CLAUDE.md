@@ -129,7 +129,10 @@ API. User docs are `README.md` (en) and `README.uk.md` (uk); keep both in step w
   the Runtime reconciles a namespace's open records once (`Fleet.on_namespace`), GETs only.
 - `exports.py` — the export folder (§8.4): a bounded listing (plain `.3mf`, no link, junction or reparse point) and
   one-time tokens bound to generation, folder, path, size and time; a path from the page is never taken. The tab's
-  entry points are `orca_adapter.list_exports` / `manual_send`.
+  entry points are `orca_adapter.list_exports` / `manual_send`. A file from here goes to the AutoQueue only (owner,
+  2026-12-06): `manual_send(token)` sends `Target.auto()` with no model -- the server reads it from the file
+  (`auto_model_from_file`; `submit._target_refusal` refuses on an older server) -- and the window offers
+  `queue_asap` alone (`choice_window.offered_actions`). The folder's path is saved by its own block on the tab.
 - `tracking.py` — following what was sent (§9.2-§9.4): milestones only from the server's observation projection
   (§11 S3), each said once -- deduplicated in the operation's journal record by S3's job / assignment / execution
   identities, so a restart repeats nothing. Its errors are classified before the poll scheduler sees them: addressed

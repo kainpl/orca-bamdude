@@ -134,13 +134,17 @@ class Target:
         return cls("printer", printer_id=int(printer_id), identity=identity)
 
     @classmethod
-    def auto(cls, model: str, location_id: int | None = None) -> Target:
+    def auto(cls, model: str | None = None, location_id: int | None = None) -> Target:
+        """The farm's AutoQueue. Without a model the server takes the one the file was sliced for
+        (``auto_model_from_file``), as BamDude's own AutoQueue add does."""
         return cls("auto", model=model, location_id=location_id)
 
     def wire(self) -> dict:
         if self.kind == "printer":
             return {"kind": "printer", "printer_id": self.printer_id, "printer_identity": self.identity}
-        wire = {"kind": "auto", "target_model": self.model}
+        wire = {"kind": "auto"}
+        if self.model:
+            wire["target_model"] = self.model
         if self.location_id is not None:
             wire["target_location_id"] = self.location_id
         return wire
@@ -272,7 +276,21 @@ def _proposal(request: Request, plates: tuple[int, ...]) -> tuple[tuple[int, ...
         if request.plate_index not in plates:
             return _refused("plate_ambiguous")
         return (request.plate_index,), "library_only"
-    return (), "library_only"  # all plates of a Send, or the tab: the person picks them for a queue
+    if request.kind == "manual":
+        return plates, "queue_asap"  # the export folder's send: the AutoQueue, every plate offered ticked
+    return (), "library_only"  # all plates of a Send: the person picks them for a queue
+
+
+def _target_refusal(target: Target, capabilities: Capabilities) -> Outcome | None:
+    """What the server cannot do for this target, known before the copy or the window: the AutoQueue needs the key's
+    right to it, and a target that names no model a server that reads the model from the file."""
+    if target.kind != "auto":
+        return None
+    if not capabilities.allows("submissions") or not capabilities.allows("auto_target"):
+        return _refused("auto_not_permitted")
+    if not target.model and not capabilities.allows("auto_model_from_file"):
+        return _refused("auto_model_needs_update")
+    return None
 
 
 def _check(choice: Choice, options: dict, request: Request, plates, capabilities: Capabilities) -> Outcome | None:
@@ -365,6 +383,9 @@ def send(
         return _refused("connector_disabled")
     if not capabilities.allows("library_upload"):
         return _refused("not_permitted")
+    refusal = _target_refusal(request.target, capabilities)
+    if refusal is not None:
+        return refusal
     report = progress or (lambda *_: None)
     report("staging", 0)
     try:
