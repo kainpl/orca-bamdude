@@ -147,6 +147,12 @@ or a file path. It is kept to about 1.5 MB: three files of 512 KB.
   grey after "Synchronizing device information timed out". Use Send: after the same wait of about half a minute it
   opens the plugin's window, where the plate can still go to the queue. With **Send puts the file in the library
   without the window** ticked, Send puts the file in the library instead; untick it to queue the plate this way.
+- **A printer that is printing or paused.** OrcaSlicer's own Print dialog keeps its Send button grey with "The
+  printer is busy with another print job" while the printer prints, is paused, prepares a print or changes
+  filament: OrcaSlicer checks this itself, and the plugin passes on the printer's real state, which the Device tab
+  needs. BamDude would take the plate: its queue waits for the printer. Use Send: its window offers **Print when the
+  queue allows**, and the plate waits in the printer's queue. With **Send puts the file in the library without the
+  window** ticked, untick it first. A paused queue in BamDude stops nothing here: the plate is queued and waits.
 - **The slots you chose in OrcaSlicer** — AMS slots or an external spool, on a printer with two extruders the left
   or the right one — can be kept for a single plate when the printer's current state still shows them; otherwise
   the window says so and BamDude chooses.

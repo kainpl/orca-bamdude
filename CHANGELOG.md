@@ -23,6 +23,10 @@
   connection settings into its own block, with its own Save and a description of what the block is for. A key
   limited to some printers, or a BamDude that cannot read the model from the file, is told so in a notification
   before anything is sent.
+- **The tab says what to do when OrcaSlicer greys out Print.** While a printer prints or is paused, OrcaSlicer's
+  own Print dialog does not send ("The printer is busy with another print job"); the hint under **Send puts the
+  file in the library without the window** says that Send, with the switch off, still queues the plate on that
+  printer, where it waits. The README and the guide say the same.
 
 ## [1.0.2] - 2026-12-06
 

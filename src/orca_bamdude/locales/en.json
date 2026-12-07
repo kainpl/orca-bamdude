@@ -289,7 +289,7 @@
     "send_direct": "Send puts the file in the library without the window",
     "preference_saved": "Saved. It applies to the next send.",
     "preference_failed": "Not saved; the previous choice stays.",
-    "send_direct_hint": "OrcaSlicer's Send and Send all put the file in this library folder without opening the plugin's window. Print always opens it, to choose the queue."
+    "send_direct_hint": "OrcaSlicer's Send and Send all put the file in this library folder without opening the plugin's window. Print always opens it, to choose the queue. While the printer prints or is paused, OrcaSlicer greys out Print; with this switch off, Send opens the window and the plate can still go to the printer's queue."
   },
   "config": {
     "global_note": "BamDude's connection settings -- the address, the API key, the proxy headers -- are in the BamDude tab.",
