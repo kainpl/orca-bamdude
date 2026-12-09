@@ -27,6 +27,8 @@
   own Print dialog does not send ("The printer is busy with another print job"); the hint under **Send puts the
   file in the library without the window** says that Send, with the switch off, still queues the plate on that
   printer, where it waits. The README and the guide say the same.
+- **The Ukrainian texts use the short dash.** Where the tab wrote the long em dash it now writes the en dash, as
+  BamDude itself does: the long one was hard to read.
 
 ## [1.0.2] - 2026-12-06
 
