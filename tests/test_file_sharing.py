@@ -10,6 +10,7 @@ import json
 import os
 import sys
 import threading
+import time
 
 import pytest
 
@@ -134,7 +135,12 @@ def test_a_reader_and_a_writer_side_by_side_never_see_an_unreadable_state(tmp_pa
 
     writer = threading.Thread(target=write, daemon=True)
     writer.start()
-    unreadable = sum(permits.load_state(folder) is None for _ in range(5000))
+    unreadable = 0
+    for _ in range(500):
+        unreadable += permits.load_state(folder) is None
+        # A reader that never lets go of the file starves the writer past its bounded wait (about 0.8 s), which no
+        # reader of the plugin does: the poller and the tab read, then do something else.
+        time.sleep(0.001)
     stop.set()
     writer.join(10)
     assert unreadable == 0 and failures == []

@@ -4,8 +4,10 @@ snapshot and its generation, the permission targets it may use, and shutdown in 
 import sys
 import threading
 import time
+import types
 
 import pytest
+from fakes import json_answer
 
 from orca_bamdude import permits, service
 from orca_bamdude.locking import FileLock
@@ -670,3 +672,14 @@ def test_the_runtime_reconciles_a_namespaces_open_records_once_it_reads_its_list
     assert calls == [("get", record.operation_id)]
     assert journal.load(record.operation_id).phase == "accepted"
     assert pushed and pushed[0][0] == "Regular" and "part.gcode.3mf" in pushed[0][1]
+
+
+def test_the_farm_is_asked_in_orcaslicers_language(tmp_path, serve):
+    # BamDude words its refusals in the language a request names; without one an English OrcaSlicer quoted Ukrainian.
+    server, transport = serve(lambda m, p: json_answer(200, []))
+    runtime = Runtime(lambda *a: None, str(tmp_path), "L", requested=set(), decision={})
+    client = runtime.fleet._client_factory(types.SimpleNamespace(connection=transport.connection))
+    client.printers()
+    runtime.set_language("uk_UA")
+    client.printers()
+    assert [seen["headers"]["X-BamDude-Language"] for seen in server.seen] == ["en", "uk"]

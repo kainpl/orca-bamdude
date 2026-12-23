@@ -98,9 +98,12 @@ def _refusal(status: int, payload) -> HttpError:
 
 
 class Transport:
-    def __init__(self, connection: Connection, *, timeout: float = 10.0):
+    def __init__(self, connection: Connection, *, timeout: float = 10.0, language: Callable[[], str] | None = None):
         self.connection = connection
         self.timeout = timeout
+        # Asked at every request: the language the plugin speaks now, in which BamDude then words its refusals. Without
+        # it the server answers in its system language, and an English notification quoted a Ukrainian sentence.
+        self._language = language
         parts = urlsplit(connection.base_url)
         self._scheme = parts.scheme
         self._host = parts.hostname
@@ -194,6 +197,8 @@ class Transport:
     def _headers(self, extra: dict | None = None) -> dict:
         headers = dict(self.connection.extra_headers)
         headers.update({"User-Agent": USER_AGENT, "X-API-Key": self.connection.api_key, "Accept": "application/json"})
+        if self._language is not None:
+            headers["X-BamDude-Language"] = self._language()
         headers.update(extra or {})
         return headers
 

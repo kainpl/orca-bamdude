@@ -146,9 +146,9 @@ class _Stamp:
     devices: DeviceMap | None = None  # the map it announces: still the current one
 
 
-def default_client(snapshot) -> ConnectorClient | None:
+def default_client(snapshot, language: Callable[[], str] | None = None) -> ConnectorClient | None:
     connection = getattr(snapshot, "connection", None)
-    return ConnectorClient(Transport(connection)) if connection is not None else None
+    return ConnectorClient(Transport(connection, language=language)) if connection is not None else None
 
 
 def _close(client) -> None:

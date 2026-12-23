@@ -28,6 +28,19 @@ def test_a_request_carries_the_key_and_the_proxy_headers_to_the_base_path(serve)
     assert seen["path"] == "/base/api/v1/connector/capabilities"
     assert seen["headers"]["X-API-Key"] == "bd_test_key"
     assert seen["headers"]["CF-Access-Client-Id"] == "abc"
+    assert "X-BamDude-Language" not in seen["headers"]  # a transport told no language leaves it to the server
+
+
+def test_a_request_names_the_language_spoken_when_it_is_sent(serve):
+    server, plain = serve(lambda m, p: _json(200, {"ok": True}))
+    spoken = ["en"]
+    transport = Transport(plain.connection, timeout=5, language=lambda: spoken[0])
+
+    transport.request_json("GET", "/api/v1/x")
+    spoken[0] = "uk"
+    transport.request_json("GET", "/api/v1/x")
+
+    assert [seen["headers"]["X-BamDude-Language"] for seen in server.seen] == ["en", "uk"]
 
 
 def test_a_redirect_is_never_followed(serve):

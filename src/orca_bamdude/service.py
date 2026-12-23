@@ -15,7 +15,7 @@ from . import __version__, i18n, permits, recovery
 from .camera_relay import CameraRelay
 from .config import Connection
 from .exports import Exports
-from .fleet import Fleet, HostCallbacks
+from .fleet import Fleet, HostCallbacks, default_client
 from .journal import Journal
 from .plugin_log import PluginLog
 from .poller import TRACKED_SECONDS
@@ -309,7 +309,13 @@ class Runtime:
             lambda target: self.fleet.open_camera(target),
             admits=lambda target: self.fleet.camera_admits(target),  # asked at every request, open and renewal
         )
-        self.fleet = Fleet(self.callbacks, self.context, self.say, relay=self.relay)
+        self.fleet = Fleet(
+            self.callbacks,
+            self.context,
+            self.say,
+            relay=self.relay,
+            client_factory=lambda snapshot: default_client(snapshot, lambda: self.language),
+        )
         self.fleet.on_namespace = self._reconcile_namespace
         self.live = LiveMonitoring(lambda: self.storage)  # "Live monitoring" (§8.2): kept across starts
         self.fleet.tab_demand = self.live.wanted

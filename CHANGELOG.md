@@ -29,6 +29,9 @@
   printer, where it waits. The README and the guide say the same.
 - **The Ukrainian texts use the short dash.** Where the tab wrote the long em dash it now writes the en dash, as
   BamDude itself does: the long one was hard to read.
+- **BamDude's reasons come in OrcaSlicer's language.** A refusal the plugin shows in BamDude's own words -- a send, a
+  control on the Device tab, the history -- came in the server's language; it now comes in the one the plugin speaks:
+  Ukrainian with OrcaSlicer in Ukrainian, English otherwise.
 
 ## [1.0.2] - 2026-12-06
 
