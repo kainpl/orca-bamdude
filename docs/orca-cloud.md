@@ -24,7 +24,7 @@ network.
   2.5.0-rc or newer; an older 2.5 build shows the farm and the camera only.
 - A BamDude server with the slicer connector, and an API key for the plugin. The connection check in the tab names
   every permission the key lacks.
-- Used in OrcaSlicer on Windows 11; on Linux and macOS its own tests run, OrcaSlicer itself has not been tried there.
+- Used in OrcaSlicer on Windows 11; on Linux and macOS only its own tests have run, OrcaSlicer itself has not been tried there.
 
 ## More
 

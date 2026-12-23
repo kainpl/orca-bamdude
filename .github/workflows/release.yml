@@ -5,7 +5,7 @@ name: Release
 #   v0.2.0b1 / v0.2.0rc1  pre-release, from dev (or main), titled "OrcaBamDude v0.2.0b1 (pre-release)", published
 #   v0.2.0                stable, only from a commit on main, titled "OrcaBamDude v0.2.0", left a draft
 #
-# Before anything is made: the whole CI (lint, tests on three OSes, the reproducible wheel), the tag equals
+# Before anything is made: the whole CI (lint, tests on Linux and Windows, the reproducible wheel), the tag equals
 # `v` + __version__, and CHANGELOG.md has a non-empty `## [<version>]` section, which becomes the release notes.
 # Tags are never moved or deleted: a broken release is followed by the next version, not replaced.
 #

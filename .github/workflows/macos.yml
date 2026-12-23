@@ -1,0 +1,31 @@
+name: macOS
+
+# The unit tests on a Mac, started by hand when somebody needs them. No push, pull request or tag starts this, and its
+# result holds nothing: a release runs ci.yml only.
+#
+#   gh workflow run macos.yml --ref <branch>
+#
+# GitHub dispatches only a workflow present on the default branch, so this one answers 404 until a release carries it
+# to main. "The job was not acquired by Runner" is GitHub without a free Mac, not a failure of ours.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install test tools
+        run: pip install -r requirements-dev.txt
+      - name: Unit tests
+        run: python -m pytest -v --tb=short --timeout=60
