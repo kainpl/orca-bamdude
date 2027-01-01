@@ -142,6 +142,9 @@ or a file path. It is kept to about 1.5 MB: three files of 512 KB.
   **Send puts the file in the library without the window** ticked there, Send and Send all put the file in it
   without asking. Both are saved the moment they change, without Save. A folder that cannot take the file
   leaves it in the library's root, and the notification says so.
+- **The file's name** is the one in OrcaSlicer's dialog. OrcaSlicer's Linux AppImage can lose a name with Cyrillic or
+  other non-Latin letters, and its dialog then shows an empty one: the plugin names the file after the objects on the
+  plate instead. To choose the name yourself, type it in OrcaSlicer's dialog before sending.
 - **A printer BamDude cannot reach** (switched off, say). OrcaSlicer's Print waits for the printer's firmware version,
   which the plugin passes on only when BamDude has read it from the printer; without it, Print's Send button stays
   grey after "Synchronizing device information timed out". Use Send: after the same wait of about half a minute it

@@ -365,7 +365,8 @@ def _chooser(kind: str, client, capabilities, cancel, target_name: str):
 def send_job(kind: str, params, update_fn, cancel_fn) -> int:
     """One of Orca's Print or Send, on the host's job thread: everything that reads, copies or asks the farm runs on
     a plugin thread (``jobs``); this thread decides only what is known now and polls (spec r2 §4.3, §6.2)."""
-    name = str(getattr(params, "project_name", "") or "plate")
+    given = submit.given_name(getattr(params, "project_name", ""))  # "": Orca lost it, the file names the job
+    name = given or "plate"
     token = RUNTIME.admit("send")
     if token is None:
         return ERR  # the plugin is unloading
@@ -395,10 +396,10 @@ def send_job(kind: str, params, update_fn, cancel_fn) -> int:
         except submit.FilamentError:
             pins, warnings = None, (*warnings, "filament_unconfirmed")  # offered as BamDude's choice, and said so
         request = submit.Request.native_print(
-            source, name, target, plate_index=plate_index, options=options, warnings=warnings, pins=pins
+            source, given, target, plate_index=plate_index, options=options, warnings=warnings, pins=pins
         )
     else:
-        request = submit.Request.native_send(source, name, target, plate_index=plate_index)
+        request = submit.Request.native_send(source, given, target, plate_index=plate_index)
     storage = RUNTIME.storage
 
     def work(cancel, report):
@@ -415,7 +416,7 @@ def send_job(kind: str, params, update_fn, cancel_fn) -> int:
                 host_writable=RUNTIME.host_writable,
                 progress=report,
             )
-            announce(outcome, name, device.name)
+            announce(outcome, outcome.name or name, device.name)
             return outcome
         except Exception as exc:
             RUNTIME.log.failure("send_broke", exc, file=name, printer=device.name)
@@ -478,7 +479,7 @@ def manual_send(token: str) -> bool:
                     host_writable=RUNTIME.host_writable,
                     progress=report,
                 )
-            announce(outcome, name or RUNTIME.say("export.file"), target_name)
+            announce(outcome, outcome.name or name or RUNTIME.say("export.file"), target_name)
             return outcome
         except Exception as exc:
             RUNTIME.log.failure("send_broke", exc, file=name or None, printer=target_name)

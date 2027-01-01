@@ -371,6 +371,28 @@ def test_send_without_the_window_puts_the_file_in_the_servers_default_folder(tmp
         host.close()
 
 
+def test_a_cyrillic_name_orcaslicer_lost_reaches_the_library_and_the_notification(tmp_path, folder_farm):
+    """OrcaSlicer's Linux AppImage runs under LC_ALL=C: SendToPrinterDialog turns the name into an empty one, and
+    SendJob adds the suffix to it. The library got a file called ".gcode.3mf"."""
+    host = _folder_host(tmp_path, folder_farm, send_direct=True)
+    source = tmp_path / "orca-temp.3mf"
+    with zipfile.ZipFile(source, "w") as archive:
+        archive.writestr("Metadata/plate_1.gcode", "G28\n" * 10)
+        archive.writestr(
+            "Metadata/slice_info.config",
+            '<config><plate><metadata key="index" value="1"/><object name="Тримач їжака.stl"/></plate></config>',
+        )
+    try:
+        dev = connected(host)
+        thread, result, _ = _job(host, "start_send_gcode_to_sdcard", Params(dev, str(source), 1, ".gcode.3mf"))
+        thread.join(10)
+        assert result["code"] == 0
+        assert _upload_query(folder_farm)["filename"] == "Тримач їжака.gcode.3mf"
+        assert _notified(host, "Тримач їжака")
+    finally:
+        host.close()
+
+
 def test_print_opens_the_window_even_when_send_goes_without_it(tmp_path, folder_farm):
     host = _folder_host(tmp_path, folder_farm, send_direct=True, library_folders={"server-1": 4})
     try:

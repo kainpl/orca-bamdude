@@ -63,7 +63,8 @@ API. User docs are `README.md` (en) and `README.uk.md` (uk); keep both in step w
   lookup (bounded only by the system resolver) and the TCP connect (the timeout per address, in turn) run to their own
   end. A stream already handed over stays its caller's.
 - `api.py` — the connector contract on top of the transport.
-- `inspector.py` — bounded reading of a sliced `.gcode.3mf` (plates by their `index` metadata child).
+- `inspector.py` — bounded reading of a sliced `.gcode.3mf` (plates by their `index` metadata child, each with its
+  name and the objects on it).
 - `staging.py` — the plugin-owned hashed copy. `journal.py` — atomic per-operation records, written by revision
   under a folder lock. ⚠️ No name written in the storage folder is longer than a journal record's
   (`journal/<namespace>/<operation id>.json`), temporary files included: OrcaSlicer's executable is not long-path
@@ -118,7 +119,9 @@ API. User docs are `README.md` (en) and `README.uk.md` (uk); keep both in step w
   staged copy, the plates Orca's gesture means, the person's `Choice`, the journal record before the first request,
   one upload at a time (`UploadGate`), the server's `file_hash` checked against the copy, the submit written down
   first, 202 asked about until it ends (unknown at its deadline, never "failed"), a cancel after the submit asking the
-  server to stop. `options_from_params` reads Orca's dialog codes (rc `PrintOption::getValueInt`: off 0, on 1,
+  server to stop. ⚠️ Orca's job name may come empty or as the bare suffix (`given_name`: its dialogs pass the name
+  through the process locale, and the Linux AppImage runs under `LC_ALL=C`): `recovered_name` then takes one from the
+  staged file, and `Outcome.name` is what the job was sent as. `options_from_params` reads Orca's dialog codes (rc `PrintOption::getValueInt`: off 0, on 1,
   auto 2); an unknown code is refused by name.
 - `choice_window.py` — the modal window over the staged copy (§6.3) and its `Answer`: callbacks only put and signal,
   the first answer wins, nothing after the fence; the waiting thread closes the window on a cancel without waiting

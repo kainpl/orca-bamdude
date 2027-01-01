@@ -50,6 +50,8 @@ class Plate:
     prediction_seconds: int | None = None
     weight_g: float | None = None
     filaments: tuple[Filament, ...] = ()
+    name: str = ""  # the person's name for the plate, "" when it has none
+    objects: tuple[str, ...] = ()  # what is printed on it, each name once, in the file's order
 
 
 @dataclass(frozen=True)
@@ -58,6 +60,7 @@ class Inspection:
     member_count: int
     uncompressed_bytes: int
     metadata: dict = field(default_factory=dict)
+    project_plates: int = 0  # the project's own plates: a Print's file carries the G-code of one of them
 
     def plate(self, index: int) -> Plate | None:
         return next((p for p in self.plates if p.index == index), None)
@@ -126,8 +129,24 @@ def _slice_info(root: ElementTree.Element) -> dict[int, dict]:
                     used_g=_float(item.get("used_g")) or 0.0,
                 )
             )
-        plates[index] = {"meta": meta, "filaments": tuple(filaments)}
+        objects = (o.get("name") for o in plate.findall("object") if o.get("skipped") != "true")
+        plates[index] = {
+            "meta": meta,
+            "filaments": tuple(filaments),
+            "objects": tuple(dict.fromkeys(name for name in objects if name)),
+        }
     return plates
+
+
+def _plate_names(root: ElementTree.Element) -> dict[int, str]:
+    """``Metadata/model_settings.config``: every plate of the project by its ``plater_id``, and its name."""
+    names: dict[int, str] = {}
+    for plate in root.iter("plate"):
+        meta = {m.get("key"): m.get("value") for m in plate.findall("metadata")}
+        index = _int(meta.get("plater_id"))
+        if index is not None:
+            names[index] = meta.get("plater_name") or ""
+    return names
 
 
 def inspect(path: str) -> Inspection:
@@ -170,8 +189,9 @@ def inspect(path: str) -> Inspection:
         if slice_info is not None:
             details = _slice_info(_parse_xml(_read_metadata(archive, slice_info)))
         model_settings = next((i for i in infos if i.filename == "Metadata/model_settings.config"), None)
+        plate_names: dict[int, str] = {}
         if model_settings is not None:
-            _parse_xml(_read_metadata(archive, model_settings))  # validated, not used
+            plate_names = _plate_names(_parse_xml(_read_metadata(archive, model_settings)))
 
         plates = []
         for index in sorted(gcode):
@@ -186,6 +206,13 @@ def inspect(path: str) -> Inspection:
                     prediction_seconds=_int(meta.get("prediction")),
                     weight_g=_float(meta.get("weight")),
                     filaments=info.get("filaments", ()),
+                    name=plate_names.get(index, ""),
+                    objects=info.get("objects", ()),
                 )
             )
-        return Inspection(plates=tuple(plates), member_count=len(infos), uncompressed_bytes=total)
+        return Inspection(
+            plates=tuple(plates),
+            member_count=len(infos),
+            uncompressed_bytes=total,
+            project_plates=max(len(plates), len(plate_names)),
+        )

@@ -32,6 +32,11 @@
 - **BamDude's reasons come in OrcaSlicer's language.** A refusal the plugin shows in BamDude's own words -- a send, a
   control on the Device tab, the history -- came in the server's language; it now comes in the one the plugin speaks:
   Ukrainian with OrcaSlicer in Ukrainian, English otherwise.
+- **A project with a Cyrillic name no longer arrives as `.gcode.3mf`.** OrcaSlicer's Linux AppImage can lose the whole
+  name of a project when it has a single non-Latin letter, and hands the plugin an empty one; Send then put a file
+  called `.gcode.3mf` in the library, and Print one called `plate.gcode.3mf`. The plugin now names such a file after
+  the objects on the plate, with the plate's name or number when the project has several. A name OrcaSlicer does pass
+  on, or one typed in its Send or Print dialog, is used as it is.
 
 ## [1.0.2] - 2026-12-06
 

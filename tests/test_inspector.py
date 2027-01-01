@@ -50,6 +50,28 @@ def test_a_sliced_project_names_its_plates_by_their_index(tmp_path):
     assert result.plate(2).filaments[0].used_g == 4.0
 
 
+def test_a_plate_is_named_by_its_own_name_and_the_objects_on_it(tmp_path):
+    info = SLICE_INFO.replace(
+        '<metadata key="weight" value="12.5"/>',
+        '<metadata key="weight" value="12.5"/>'
+        '<object identify_id="1" name="Тримач їжака.stl" skipped="false"/>'
+        '<object identify_id="2" name="Тримач їжака.stl" skipped="false"/>'
+        '<object identify_id="3" name="Кришка v1.2" skipped="false"/>'
+        '<object identify_id="4" name="Зайве" skipped="true"/>',
+    )
+    settings = (
+        '<config><plate><metadata key="plater_id" value="1"/><metadata key="plater_name" value="Перша"/></plate>'
+        '<plate><metadata key="plater_id" value="2"/><metadata key="plater_name" value=""/></plate></config>'
+    )
+    result = inspect(
+        _sliced(tmp_path, {"Metadata/slice_info.config": info, "Metadata/model_settings.config": settings})
+    )
+
+    assert result.plate(1).name == "Перша"
+    assert result.plate(1).objects == ("Тримач їжака.stl", "Кришка v1.2")
+    assert result.plate(2).name == "" and result.plate(2).objects == ()
+
+
 def test_a_project_without_plate_gcode_is_not_sliced(tmp_path):
     path = _write(tmp_path / "model.3mf", {"3D/3dmodel.model": "<model/>", "Metadata/slice_info.config": SLICE_INFO})
 

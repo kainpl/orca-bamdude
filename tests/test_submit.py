@@ -198,6 +198,73 @@ def test_a_plate_the_file_does_not_hold_is_refused(tmp_path, env):
     assert outcome.result == "refused" and outcome.code == "no_plates" and client.calls == []
 
 
+# -- a name OrcaSlicer lost (its Linux AppImage runs under LC_ALL=C: a name with one non-Latin letter comes empty) -------
+
+
+def _named_project(tmp_path, *plates):
+    """``plates``: each plate's ``(name, objects)``, from 1."""
+    path = tmp_path / "orca-temp.3mf"
+    info = "".join(
+        f'<plate><metadata key="index" value="{i}"/>' + "".join(f'<object name="{o}"/>' for o in objects) + "</plate>"
+        for i, (_name, objects) in enumerate(plates, 1)
+    )
+    settings = "".join(
+        f'<plate><metadata key="plater_id" value="{i}"/><metadata key="plater_name" value="{name}"/></plate>'
+        for i, (name, _objects) in enumerate(plates, 1)
+    )
+    with zipfile.ZipFile(path, "w") as archive:
+        for i in range(1, len(plates) + 1):
+            archive.writestr(f"Metadata/plate_{i}.gcode", "G28\n" * 10)
+        archive.writestr("Metadata/slice_info.config", f"<config>{info}</config>")
+        archive.writestr("Metadata/model_settings.config", f"<config>{settings}</config>")
+    return str(path)
+
+
+def _sent_name(env, source, given, plate_index=1):
+    client, offers = Client(), []
+
+    def choose(offer):
+        offers.append(offer)
+        return Choice("library_only", ())
+
+    outcome = env.run(Request.native_send(source, given, PRINTER, plate_index=plate_index), client, choose=choose)
+    assert outcome.result == "accepted"
+    (upload,) = [call for call in client.calls if call[0] == "upload"]
+    assert offers[0].request.filename == offers[0].staged.filename == upload[1]
+    assert outcome.name == offers[0].request.name
+    return upload[1]
+
+
+@pytest.mark.parametrize("lost", ["", ".gcode.3mf", " .gcode.3mf", ".3mf"])
+def test_a_name_orcaslicer_lost_is_taken_from_the_plates_objects(tmp_path, env, lost):
+    source = _named_project(tmp_path, ("", ["Тримач їжака.stl", "Кришка v1.2"]))
+    assert _sent_name(env, source, lost) == "Тримач їжака + Кришка v1.2.gcode.3mf"
+
+
+def test_a_lost_name_tells_the_sent_plate_from_the_others(tmp_path, env):
+    source = _named_project(tmp_path, ("", ["Тіло.STEP"]), ("Мала", ["Гайка.stl"]), ("", ["Болт"]))
+    assert _sent_name(env, source, ".gcode.3mf", 1) == "Тіло_plate_1.gcode.3mf"
+    assert _sent_name(env, source, ".gcode.3mf", 2) == "Гайка_Мала.gcode.3mf"
+    assert _sent_name(env, source, ".gcode.3mf", 0) == "Тіло + Гайка + Болт.gcode.3mf"  # all plates
+
+
+def test_a_recovered_name_is_one_the_server_takes(tmp_path, env):
+    source = _named_project(tmp_path, ("", ["a/b: &quot;Їжак&quot;?. ", *[f"Деталь номер {i}" for i in range(40)]]))
+    name = _sent_name(env, source, ".gcode.3mf")
+    assert name.startswith("ab Їжак + Деталь номер 0 + ") and name.endswith("....gcode.3mf")
+    assert len(name.encode("utf-8")) <= 200 and not set(name) & set('<>:"/\\|?*')
+
+
+def test_a_project_that_names_nothing_is_a_plate(tmp_path, env):
+    assert _sent_name(env, _project(tmp_path), ".gcode.3mf") == "plate.gcode.3mf"
+
+
+@pytest.mark.parametrize("given", ["Тримач їжака.gcode.3mf", "Тримач їжака", "plate"])
+def test_a_name_orcaslicer_gave_is_kept(tmp_path, env, given):
+    source = _named_project(tmp_path, ("Перша", ["Інше.stl"]))
+    assert _sent_name(env, source, given) == given.removesuffix(".gcode.3mf") + ".gcode.3mf"
+
+
 # -- the gate before any I/O (§6.2 step 2, §10) ---------------------------------------------------------------------
 
 

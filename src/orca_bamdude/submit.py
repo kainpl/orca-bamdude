@@ -16,11 +16,12 @@ from __future__ import annotations
 
 import contextlib
 import json
+import re
 import threading
 import time
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from . import inspector, staging
 from .api import Capabilities
@@ -186,6 +187,41 @@ class Request:
         return self.name if self.name.lower().endswith(".3mf") else f"{self.name}.gcode.3mf"
 
 
+_SUFFIX = re.compile(r"(?:\.gcode)?\.3mf$", re.IGNORECASE)
+_MODEL_FILE = re.compile(r"\.(?:stl|stp|step|3mf|obj|amf|drc)$", re.IGNORECASE)
+_NOT_IN_A_NAME = re.compile(r'[<>\[\]:/\\|?*"\x00-\x1f\x7f]')  # what Orca's own dialogs drop from a job name
+
+
+def given_name(name) -> str:
+    """Orca's job name as it gave it, or ``""`` when Orca lost it and nothing but the suffix is left.
+
+    ⚠️ It loses every name with a letter its locale lacks: ``SendToPrinterDialog`` / ``SelectMachineDialog::set_default``
+    put the name through ``wxString::c_str()`` into a path, which is ``""`` for such a name, and the Linux AppImage
+    starts OrcaSlicer under ``LC_ALL=C``. ``SendJob`` then adds ``.gcode.3mf`` to the empty name."""
+    name = str(name or "")
+    return name if _SUFFIX.sub("", name).strip(" .") else ""
+
+
+def _clean(text: str, limit: int) -> str:
+    """One part of a file name BamDude takes (``validate_print_filename``), at most ``limit`` UTF-8 bytes."""
+    text = _NOT_IN_A_NAME.sub("", text).strip(" .")
+    if len(text.encode("utf-8")) <= limit:
+        return text
+    return text.encode("utf-8")[: limit - 3].decode("utf-8", errors="ignore").rstrip(" .+") + "..."
+
+
+def recovered_name(inspection: Inspection, plate_index: int | None) -> str:
+    """A name for a job whose own Orca lost, from the staged file: the objects on the plate that is sent (on all of
+    them without one), as Orca names a job of an unsaved project, and which plate of several it is."""
+    sent = inspection.plate(plate_index) if plate_index else None
+    names = (_MODEL_FILE.sub("", name) for plate in ((sent,) if sent else inspection.plates) for name in plate.objects)
+    parts = dict.fromkeys(filter(None, (_clean(name, 120) for name in names)))
+    which = ""
+    if sent is not None:
+        which = _clean(sent.name, 60) or (f"plate_{sent.index}" if inspection.project_plates > 1 else "")
+    return "_".join(filter(None, (_clean(" + ".join(parts), 120), which))) or "plate"
+
+
 @dataclass(frozen=True)
 class Offer:
     """What the person chooses over: the staged copy and its plates (§6.3)."""
@@ -222,6 +258,7 @@ class Outcome:
     library_file_id: int | None = None
     answer: dict | None = None
     failure: dict | None = None
+    name: str = ""  # what the job was sent as, once its file was read
 
 
 class Cancelled(Exception):
@@ -401,17 +438,23 @@ def send(
             return Outcome("cancelled", "cancelled")
         return _refused(exc.code, failure=error_fields(exc.__cause__) if exc.__cause__ is not None else None)
     try:
-        return _staged(request, staged, client, capabilities, journal, gate, cancel, choose, report,
-                       answer_deadline, poll_seconds, upload_wait)  # fmt: skip
+        try:
+            inspection = inspector.inspect(staged.path)
+        except InspectionError as exc:
+            return _refused(exc.code)
+        if not given_name(request.name):
+            request = replace(request, name=recovered_name(inspection, request.plate_index))
+            staged = replace(staged, filename=request.filename)
+        outcome = _staged(request, staged, inspection, client, capabilities, journal, gate, cancel, choose, report,
+                          answer_deadline, poll_seconds, upload_wait)  # fmt: skip
+        return replace(outcome, name=request.name)
     finally:
         staging.discard(staged)
 
 
-def _staged(request, staged, client, capabilities, journal, gate, cancel, choose, report, deadline, poll, wait):
-    try:
-        inspection = inspector.inspect(staged.path)
-    except InspectionError as exc:
-        return _refused(exc.code)
+def _staged(
+    request, staged, inspection, client, capabilities, journal, gate, cancel, choose, report, deadline, poll, wait
+):
     plates = tuple(plate.index for plate in inspection.plates)
     if not plates:
         return _refused("not_sliced")
