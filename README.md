@@ -48,7 +48,7 @@ in BamDude's web interface.
   device list, `camera:view` for the camera, `library:upload` + `library:read_all` to put files in the library,
   `queue:create` + `library:read_all` to queue them, the key's **Control Printer** right for the Device tab's
   controls (reading K-profiles needs only **Read Status**). The tab's connection check names any right that is
-  missing. A key can read every library file its owner can.
+  missing, and says apart what only the Device tab's controls lack. A key can read every library file its owner can.
 
 ## Installing and updating
 
@@ -178,9 +178,9 @@ or a file path. It is kept to about 1.5 MB: three files of 512 KB.
   a command BamDude refuses — a print running, say — is shown in a notification with BamDude's reason. Some of
   OrcaSlicer's controls have no BamDude counterpart, and OrcaSlicer says "This control is not supported on this printer.": the flashing light,
   the buzzer, the air filter, camera recording, timelapse and resolution, drying by humidity, raw G-code, firmware
-  updates, the H2C nozzle rack and the calibrations OrcaSlicer runs as a file. On a printer with two extruders the
-  speed button shows no level, and loading the external spool from the Device tab is refused: BamDude cannot tell
-  which holder OrcaSlicer meant.
+  updates, the H2C nozzle rack, the calibrations OrcaSlicer runs as a file, and the buttons of its printer-error
+  window that resume, stop or ignore. On a printer with two extruders the speed button shows no level, and loading or
+  unloading the external spool from the Device tab is refused: BamDude cannot tell which holder OrcaSlicer meant.
 - **Live monitoring** in the tab reads the whole farm while it is on, and stays on until you switch it off, after a
   restart of OrcaSlicer too. While OrcaSlicer is minimised it reads nothing. "Refresh" reads once.
 - **Notifications** appear on OrcaSlicer's Prepare and Preview tabs; the BamDude tab's history shows each send's last

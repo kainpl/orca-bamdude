@@ -1,6 +1,9 @@
 """The tab's own logic (spec r2 §8): live monitoring, the stepwise connection check, and what the page is
 told about the fleet and the history -- never a secret."""
 
+import re
+from pathlib import Path
+
 import pytest
 from fakes import Server, json_answer
 
@@ -110,6 +113,41 @@ def test_a_working_connection_passes_every_step_and_names_the_missing_rights():
     features = steps[5]
     assert features["step"] == "features" and features["missing"] == ["submissions"]
     assert steps[4]["count"] == 2 and steps[4]["known"] == 1
+
+
+CONTROLS = ("printer_control", "ams_rfid", "printer_options", "kprofiles_read", "kprofiles_write")
+
+
+@pytest.mark.parametrize(
+    "features,missing",
+    [
+        (dict.fromkeys(CONTROLS, True), []),
+        # A key without the Control Printer toggle: K-profiles are still read.
+        (
+            {**dict.fromkeys(CONTROLS, False), "kprofiles_read": True},
+            ["printer_control", "ams_rfid", "printer_options", "kprofiles_write"],
+        ),
+        ({}, None),  # BamDude 0.7.5 names none of them: the server lacks the commands, not the key a right
+    ],
+)
+def test_the_rights_step_names_what_the_device_tabs_buttons_lack(features, missing):
+    server = _farm(caps={**CAPS, "features": {**CAPS["features"], "submissions": True, **features}})
+    try:
+        steps = check_connection(Connection.build(server.url, "bd_k"), blocked=None)
+    finally:
+        server.close()
+    assert steps[-1]["step"] == "features" and steps[-1]["ok"] is True  # the buttons are optional
+    assert steps[-1]["missing"] == [] and steps[-1]["controls_missing"] == missing
+
+
+def test_every_feature_a_button_asks_for_is_one_the_rights_step_checks():
+    from orca_bamdude import control, ui
+
+    source = Path(control.__file__).read_text(encoding="utf-8")
+    named = {getattr(control, name) for name in ("CONTROL", "RFID", "OPTIONS", "K_READ", "K_WRITE")}
+    assert set(re.findall(r"_request\(\s*([A-Z_]+),", source)) <= {"CONTROL", "RFID", "OPTIONS", "K_READ", "K_WRITE"}
+    assert set(control.DEVICE_TAB) == named == set(CONTROLS)
+    assert named <= set(ui.RIGHTS)  # each is shown as the right it needs
 
 
 def test_a_target_orca_has_not_allowed_stops_at_the_first_step():

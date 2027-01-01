@@ -34,6 +34,7 @@ JOIN_SECONDS = 5.0
 
 CONTROL, RFID, OPTIONS = "printer_control", "ams_rfid", "printer_options"
 K_READ, K_WRITE = "kprofiles_read", "kprofiles_write"
+DEVICE_TAB = (CONTROL, RFID, OPTIONS, K_READ, K_WRITE)  # all a button asks for; the tab's check names what is lacking
 K_TABLE = "kprofiles"  # a request whose answer Orca waits for as the printer's extrusion_cali_get reply
 
 HOLDER_MAIN = 255  # rc DevDefs.h VIRTUAL_TRAY_MAIN_ID: the external spool on a single nozzle, Ext-R on two

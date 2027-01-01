@@ -4,7 +4,8 @@
   in the plugin's own storage (owner 2026-12-05, replacing RF-12's ten-minute lease, which switched itself off and
   never outlived a restart); a minimised window pauses the tab's demand.
 - :func:`check_connection` -- the stepwise check (§8.1): permission, reach, protocol, key, printers, features, each
-  refusal with its own answer, nothing uploaded or queued.
+  refusal with its own answer, nothing uploaded or queued. What the Device tab's buttons lack is said apart
+  (``controls_missing``): they are optional, and a BamDude without their commands is not a key without a right.
 - :func:`fleet_rows` / :func:`history_rows` -- what the page is told, field by field: never a key, a hash, a body
   or an address.
 """
@@ -18,6 +19,7 @@ from collections.abc import Callable
 
 from . import recovery
 from .api import ConnectorClient, IncompatibleServer
+from .control import CONTROL, DEVICE_TAB
 from .journal import Journal, foreign_records
 from .transport import HttpError, Transport, TransportError
 
@@ -124,7 +126,11 @@ def check_connection(connection, *, blocked: str | None, timeout: float = 10.0) 
         known = sum(1 for p in printers if isinstance(p, dict) and p.get("model_code"))
         steps.append(_step("printers", True, count=len(printers), known=known))
         missing = [name for name in FEATURES if not capabilities.allows(name)]
-        steps.append(_step("features", True, missing=missing, auto_target=capabilities.allows("auto_target")))
+        controls = None  # a BamDude without the printer commands for slicers names none of them (0.7.5)
+        if CONTROL in capabilities.features:
+            controls = [name for name in DEVICE_TAB if not capabilities.allows(name)]
+        auto_target = capabilities.allows("auto_target")
+        steps.append(_step("features", True, missing=missing, controls_missing=controls, auto_target=auto_target))
         return steps
     finally:
         client.close()

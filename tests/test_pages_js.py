@@ -127,6 +127,28 @@ def test_a_failed_check_step_says_why_in_a_sentence(lang, step, code, sentence):
     assert _say("tab.error", lang).split("{code}")[0] not in line  # no "Not done: <code>" frame
 
 
+@pytest.mark.parametrize("lang", ["en", "uk"])
+@pytest.mark.parametrize(
+    "missing,controls,sentences",
+    [
+        ([], [], ["no_missing"]),
+        ([], ["printer_control", "kprofiles_write"], ["no_missing_send", "controls_missing"]),
+        ([], None, ["no_missing_send", "controls_no_server"]),
+        (["submissions"], [], ["missing_rights"]),
+        (["submissions"], ["printer_control", "kprofiles_write"], ["missing_rights", "controls_missing"]),
+    ],
+)
+def test_the_rights_step_says_everything_is_allowed_only_when_the_buttons_are_too(lang, missing, controls, sentences):
+    steps = [{"step": "features", "ok": True, "missing": missing, "controls_missing": controls}]
+    texts = _page([{"message": {"kind": "test", "steps": steps}}], ["steps"], lang)["read"]["steps"]["texts"]
+    rights = {
+        "missing_rights": "queue:create + library:read_all",
+        "controls_missing": "printers:control; kprofiles:update + kprofiles:delete",
+    }
+    said = [i18n.say(lang, f"tab.{key}").replace("{rights}", rights.get(key, "")) for key in sentences]
+    assert texts == [i18n.say(lang, "tab.step.features") + ": " + ". ".join(said)]
+
+
 def test_a_code_without_a_sentence_still_names_itself():
     steps = [{"step": "reach", "ok": False, "code": "http_418"}]
     texts = _page([{"message": {"kind": "test", "steps": steps}}], ["steps"])["read"]["steps"]["texts"]

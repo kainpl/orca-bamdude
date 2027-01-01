@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- **The connection check names the rights the Device tab's buttons need.** With a key without **Control Printer** the
+  check's last step said that everything the plugin uses is allowed, while every button of the Device tab was
+  answered "This printer is not configured with the hardware this control needs.". It now says which rights the key
+  lacks for the buttons, apart from those for sending, the farm's state and the camera, which work without them. With
+  a BamDude that has no commands for the buttons yet, 0.7.5 among them, it says to update BamDude instead. The hint
+  on the key field names **Control Printer** too.
+
 ## [1.1.0] - 2027-01-01
 
 - **Works with BamDude 0.7.5; two things wait for a newer BamDude.** Connecting, Print, Send, the queue, the library

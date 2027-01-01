@@ -39,6 +39,11 @@ RIGHTS = {  # spec r2 §9.1: the right each feature needs, shown by name
     "library_upload": "library:upload + library:read_all",
     "submissions": "queue:create + library:read_all",
     "camera_stream": "camera:view",
+    "printer_control": "printers:control",
+    "ams_rfid": "printers:ams_rfid",
+    "printer_options": "printers:options",
+    "kprofiles_read": "kprofiles:read",
+    "kprofiles_write": "kprofiles:update + kprofiles:delete",
 }
 KEYS = (
     "tab.title",
@@ -95,6 +100,9 @@ KEYS = (
     "tab.step_ok",
     "tab.missing_rights",
     "tab.no_missing",
+    "tab.no_missing_send",
+    "tab.controls_missing",
+    "tab.controls_no_server",
     "tab.printers_seen",
     "tab.fleet",
     "tab.live",
@@ -374,15 +382,23 @@ function showPreference(m) {
   el("preference-note").hidden = false;
 }
 
+function rightsText(missing, controls) {  // controls: what the Device tab's buttons lack; null: this BamDude has none
+  function lacks(key, names) {
+    return t(key).replace("{rights}", names.map(function (f) { return RIGHTS[f] || f; }).join("; "));
+  }
+  if (!missing.length && controls && !controls.length) { return t("tab.no_missing"); }
+  var said = [missing.length ? lacks("tab.missing_rights", missing) : t("tab.no_missing_send")];
+  if (!controls) { said.push(t("tab.controls_no_server")); }
+  else if (controls.length) { said.push(lacks("tab.controls_missing", controls)); }
+  return said.join(". ");
+}
+
 function showSteps(steps) {
   var list = el("steps"); clear(list);
   steps.forEach(function (s) {
     var line = t("tab.step." + s.step) + ": " + (s.ok ? t("tab.step_ok") : stepReason(s));
     if (s.step === "printers" && s.ok) { line += " " + t("tab.printers_seen").replace("{count}", s.count).replace("{known}", s.known); }
-    if (s.step === "features") {
-      line = t("tab.step.features") + ": " + (s.missing.length ? t("tab.missing_rights").replace("{rights}",
-        s.missing.map(function (f) { return RIGHTS[f] || f; }).join("; ")) : t("tab.no_missing"));
-    }
+    if (s.step === "features") { line = t("tab.step.features") + ": " + rightsText(s.missing, s.controls_missing); }
     list.appendChild(node("li", line, s.ok ? "ok" : "bad"));
   });
 }
