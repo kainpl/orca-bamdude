@@ -8,7 +8,7 @@ network.
 ## What it does
 
 - **The farm's printers in OrcaSlicer's device list**, under their BamDude names, with state, temperatures, progress,
-  AMS and camera on the Device tab. A printer with two extruders shows both, with each AMS on the side it feeds.
+  AMS and camera on the Device tab, whose controls act through BamDude. A printer with two extruders shows both, with each AMS on the side it feeds.
 - **Print and Send go to the farm.** OrcaSlicer's own buttons open a window over the sliced file: print when the queue
   allows, queue it to start by hand, or only put it in the BamDude library, in the folder you choose; how many copies;
   filament chosen by BamDude, an external spool, or the slots chosen in OrcaSlicer. A printer's queue or the farm's
@@ -23,7 +23,8 @@ network.
 - OrcaSlicer 2.5 or newer, with *Preferences → Developer → Use printer agents instead of print hosts*. Sending needs
   2.5.0-rc or newer; an older 2.5 build shows the farm and the camera only.
 - A BamDude server with the slicer connector, and an API key for the plugin. The connection check in the tab names
-  every permission the key lacks.
+  every permission the key lacks. The Device tab's controls and sending from the export folder need a BamDude newer
+  than 0.7.5; everything else works with 0.7.5.
 - Used in OrcaSlicer on Windows 11; on Linux and macOS only its own tests have run, OrcaSlicer itself has not been tried there.
 
 ## More

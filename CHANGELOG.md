@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+## [1.1.0] - 2027-01-01
+
+- **Works with BamDude 0.7.5; two things wait for a newer BamDude.** Connecting, Print, Send, the queue, the library
+  folders, the camera and the history work as before. The Device tab's controls, and sending from the export folder,
+  need a BamDude newer than 0.7.5: until then OrcaSlicer says it cannot do the first, and a notification refuses the
+  second before anything is sent. A file from the export folder can be uploaded on BamDude's own library page.
+- **A project with a Cyrillic name no longer arrives as `.gcode.3mf`.** OrcaSlicer's Linux AppImage can lose the whole
+  name of a project when it has a single non-Latin letter, and hands the plugin an empty one; Send then put a file
+  called `.gcode.3mf` in the library, and Print one called `plate.gcode.3mf`. The plugin now names such a file after
+  the objects on the plate, with the plate's name or number when the project has several. A name OrcaSlicer does pass
+  on, or one typed in its Send or Print dialog, is used as it is.
 - **OrcaSlicer's Device tab controls the printer through BamDude.** The chamber light, pause, resume and stop, the
   bed, nozzle and chamber temperatures, the fans and the air duct, the print speed, homing and the axes, extruding,
   loading and unloading the AMS, retrying or stopping a filament change, drying, RFID refresh and AMS calibration,
@@ -32,11 +43,6 @@
 - **BamDude's reasons come in OrcaSlicer's language.** A refusal the plugin shows in BamDude's own words -- a send, a
   control on the Device tab, the history -- came in the server's language; it now comes in the one the plugin speaks:
   Ukrainian with OrcaSlicer in Ukrainian, English otherwise.
-- **A project with a Cyrillic name no longer arrives as `.gcode.3mf`.** OrcaSlicer's Linux AppImage can lose the whole
-  name of a project when it has a single non-Latin letter, and hands the plugin an empty one; Send then put a file
-  called `.gcode.3mf` in the library, and Print one called `plate.gcode.3mf`. The plugin now names such a file after
-  the objects on the plate, with the plate's name or number when the project has several. A name OrcaSlicer does pass
-  on, or one typed in its Send or Print dialog, is used as it is.
 
 ## [1.0.2] - 2026-12-06
 
