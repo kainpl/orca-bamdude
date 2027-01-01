@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.1.1] - 2027-01-01
+
 - **The connection check names the rights the Device tab's buttons need.** With a key without **Control Printer** the
   check's last step said that everything the plugin uses is allowed, while every button of the Device tab was
   answered "This printer is not configured with the hardware this control needs.". It now says which rights the key
